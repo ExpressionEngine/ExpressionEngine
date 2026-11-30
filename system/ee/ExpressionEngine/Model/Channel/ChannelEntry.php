@@ -1585,9 +1585,15 @@ class ChannelEntry extends ContentModel
 
     public function hasPageURI()
     {
+        // A new entry has no ID yet; PHP 8.5 deprecates null array offsets.
+        $entry_id = $this->getId();
+        if ($entry_id === null) {
+            return false;
+        }
+
         $pages = $this->Site->site_pages;
 
-        return isset($pages[$this->site_id]['uris'][$this->getId()]);
+        return isset($pages[$this->site_id]['uris'][$entry_id]);
     }
 
     public function getPageURI()
