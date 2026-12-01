@@ -929,6 +929,22 @@ class LegacyParserTest extends TestCase
         );
     }
 
+    /**
+     * Verify that similarly named variables use their own values in either order.
+     *
+     * @return void
+     */
+    public function testParseModifiedVariablesUsesExactVariableName()
+    {
+        ee()->setMock('functions', new \FakeFunctions());
+
+        $template = '{embed:body:rot13} | {embed:body2:rot13}';
+        $variables = ['embed:body' => 'abc', 'embed:body2' => 'abcdefgh'];
+
+        $this->assertSame('nop | nopqrstu', $this->parser->parseModifiedVariables($template, $variables));
+        $this->assertSame('nop | nopqrstu', $this->parser->parseModifiedVariables($template, array_reverse($variables, true)));
+    }
+
     public function testParseModifiedVariablesUsesFallbackWhenAllModifiersMissing()
     {
         $parser = new class extends LegacyParser {
