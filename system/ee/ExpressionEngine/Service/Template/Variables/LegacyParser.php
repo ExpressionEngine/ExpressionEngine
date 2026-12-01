@@ -393,18 +393,19 @@ class LegacyParser
     }
 
     /**
-     * Parse modified variables {variable:modifier}
+     * Apply modifiers to template variables such as {variable:modifier}.
      *
-     * @param  string $str the string to parse
-     * @param  array  $vars Variables source: 'variable_name' => 'content'
-     * @return string the string, parsed
+     * @param  string $str The template to parse.
+     * @param  array  $vars Variable names and their values.
+     * @return string The parsed template.
      */
     public function parseModifiedVariables($str, $vars = [])
     {
         $conditionals = [];
 
         foreach ($vars as $name => $value) {
-            if (strpos($str, $name . ':') !== false) {
+            $modifier_prefix = $name . ':';
+            if (strpos($str, $modifier_prefix) !== false) {
                 $prefix = '';
 
                 // embed, layout, etc. will have prefixes
@@ -415,6 +416,10 @@ class LegacyParser
                 $extracted_vars = $this->extractVariables($str, $name);
 
                 foreach ($extracted_vars['var_single'] as $modified_var) {
+                    if (strpos($modified_var, $modifier_prefix) !== 0) {
+                        continue;
+                    }
+
                     $content = $value;
                     $var_props = $this->parseVariableProperties($modified_var, $prefix);
 
