@@ -649,6 +649,12 @@ class Text extends Formatter
             return $this;
         }
 
+        // Handle tel: and sms: before parse_url(), which treats 1-5 digit numbers
+        // (e.g. tel:911, sms:65536) as host:port or invalid URLs
+        if (preg_match('/\A(?:tel|sms):(?!\/)/i', $this->content)) {
+            return $this->content;
+        }
+
         $url = parse_url($this->content);
 
         if (! $url or ! isset($url['scheme'])) {

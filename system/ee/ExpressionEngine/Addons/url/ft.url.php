@@ -51,6 +51,28 @@ class Url_Ft extends EE_Fieldtype
         // we will save the URL ready to use in HTML attributes, so validate on how it will be stored
         $data = $this->prepForStorage($data);
 
+        $allowed_schemes = $this->get_setting('allowed_url_schemes');
+        if (! is_array($allowed_schemes)) {
+            $allowed_schemes = array();
+        }
+
+        // Non-hierarchical schemes (e.g. mailto:, sms:, tel:) have no // authority component.
+        // Handle them before parse_url(), which misparses scheme:<1-5 digits> (e.g. tel:911,
+        // sms:65536) as host:port or invalid URL.
+        if (preg_match('/\A([a-z][a-z0-9+.-]*):(?!\/)(.*)\z/is', $data, $matches)) {
+            $scheme = strtolower($matches[1]) . ':';
+
+            if (! in_array($scheme, $allowed_schemes)) {
+                return $this->invalidSchemeError($allowed_schemes);
+            }
+
+            if (trim($matches[2]) === '' || preg_match('/[\x00-\x1F\x7F]/', $matches[2])) {
+                return lang('url_ft_invalid_url');
+            }
+
+            return true;
+        }
+
         // nothing gets past this
         if (! $parsed_url = parse_url($data)) {
             return lang('url_ft_invalid_url');
@@ -60,7 +82,7 @@ class Url_Ft extends EE_Fieldtype
         if (! isset($parsed_url['host']) or ! isset($parsed_url['scheme'])) {
             // check for protocol relativity allowance before bailing
             if (
-                in_array('/', $this->get_setting('allowed_url_schemes'))
+                in_array('/', $allowed_schemes)
                 && strncasecmp($data, '/', 1) === 0
                 ) {
                 // I'll allow it!
@@ -68,29 +90,20 @@ class Url_Ft extends EE_Fieldtype
             }
 
             if (
-                in_array('//', $this->get_setting('allowed_url_schemes'))
+                in_array('//', $allowed_schemes)
                 && strncasecmp($data, '//', 2) === 0
                 ) {
                 // I'll allow it!
                 return true;
             }
 
-            // mailto: won't have a 'host', but should have a 'path'
-            if (
-                isset($parsed_url['scheme'], $parsed_url['path']) &&
-                $parsed_url['scheme'] == 'mailto' &&
-                in_array('mailto:', $this->get_setting('allowed_url_schemes'))
-            ) {
-                return true;
-            }
-
-            return sprintf(lang('url_ft_invalid_url_scheme'), '<code>' . implode('</code>, <code>', $this->get_setting('allowed_url_schemes')) . '</code>');
+            return $this->invalidSchemeError($allowed_schemes);
         }
 
-        $scheme = $parsed_url['scheme'] . '://';
+        $scheme = strtolower($parsed_url['scheme']) . '://';
 
-        if (! in_array($scheme, $this->get_setting('allowed_url_schemes'))) {
-            return sprintf(lang('url_ft_invalid_url_scheme'), '<code>' . implode('</code>, <code>', $this->get_setting('allowed_url_schemes')) . '</code>');
+        if (! in_array($scheme, $allowed_schemes)) {
+            return $this->invalidSchemeError($allowed_schemes);
         }
 
         return true;
@@ -153,7 +166,12 @@ class Url_Ft extends EE_Fieldtype
     {
         ee()->lang->loadfile('fieldtypes');
 
-        $schemes  =$this->getSchemes();
+        $has_legacy_tel = (
+            (isset($data['allowed_url_schemes']) && is_array($data['allowed_url_schemes']) && in_array('tel://', $data['allowed_url_schemes'], true)) ||
+            (isset($data['url_scheme_placeholder']) && $data['url_scheme_placeholder'] === 'tel://')
+        );
+
+        $schemes = $this->getSchemes(false, $has_legacy_tel);
 
         $settings = array(
             array(
@@ -224,10 +242,11 @@ class Url_Ft extends EE_Fieldtype
     /**
      * Get Schemes
      *
-     * @param  bool   $only_defaults  Whether or not to only return the default set
+     * @param  bool   $only_defaults       Whether or not to only return the default set
+     * @param  bool   $include_legacy_tel  Whether to include the deprecated tel:// scheme
      * @return array  Valid URL Scheme Options
      */
-    private function getSchemes($only_defaults = false)
+    private function getSchemes($only_defaults = false, $include_legacy_tel = false)
     {
         $protocols = array(
             'http://' => 'http://',
@@ -244,11 +263,27 @@ class Url_Ft extends EE_Fieldtype
             'ftp://' => 'ftp://',
             'mailto:' => 'mailto:',
             'sftp://' => 'sftp://',
+            'sms:' => 'sms:',
             'ssh://' => 'ssh://',
-            'tel://' => 'tel://',
+            'tel:' => 'tel:',
         ];
 
+        if ($include_legacy_tel) {
+            $protocols['tel://'] = 'tel:// (' . lang('url_ft_deprecated_scheme') . ')';
+        }
+
         return $protocols;
+    }
+
+    /**
+     * Format invalid URL scheme validation error message
+     *
+     * @param  array   $allowed_schemes  Allowed URL schemes for the field
+     * @return string  Formatted error message
+     */
+    private function invalidSchemeError(array $allowed_schemes)
+    {
+        return sprintf(lang('url_ft_invalid_url_scheme'), '<code>' . implode('</code>, <code>', $allowed_schemes) . '</code>');
     }
 
     /**
