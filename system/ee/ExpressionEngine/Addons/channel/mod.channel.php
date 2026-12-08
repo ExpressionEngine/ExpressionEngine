@@ -8,6 +8,8 @@
  * @license   https://expressionengine.com/license Licensed under Apache License, Version 2.0
  */
 
+use ExpressionEngine\Service\LivePreview\PreviewOrigin;
+
 /**
  * Channel Module
  */
@@ -5347,31 +5349,6 @@ class Channel
         $origin_header = $_SERVER['HTTP_ORIGIN'] ?? null;
         $referer_header = $_SERVER['HTTP_REFERER'] ?? null;
 
-        $normalize_origin = function ($value) {
-            if (empty($value)) {
-                return null;
-            }
-            $value = trim($value);
-            if (strpos($value, '//') === 0) {
-                $value = (ee('Request')->isEncrypted() ? 'https:' : 'http:') . $value;
-            } elseif (!preg_match('#^https?://#i', $value)) {
-                $value = (ee('Request')->isEncrypted() ? 'https://' : 'http://') . $value;
-            }
-            $parts = parse_url($value);
-            if (!$parts || empty($parts['host'])) {
-                return null;
-            }
-            $scheme = !empty($parts['scheme']) ? strtolower($parts['scheme']) : (ee('Request')->isEncrypted() ? 'https' : 'http');
-            $host = strtolower($parts['host']);
-            if (strpos($host, ':') !== false && strpos($host, '[') !== 0) {
-                $host = '[' . $host . ']';
-            }
-            if (!empty($parts['port'])) {
-                $host .= ':' . $parts['port'];
-            }
-            return $scheme . '://' . $host;
-        };
-
         $allowedOrigin = null;
         if (!empty($origin_header)) {
             $allowedOrigin = $origin_header;
@@ -5384,66 +5361,14 @@ class Channel
         } else {
             $allowedOrigin = ee()->config->item('cp_url');
         }
-        $allowedOrigin = $normalize_origin($allowedOrigin);
-
-        $allAllowedOrigins = [];
-        $configuredUrls = ee('Model')->get('Config')
-            ->filter('key', 'IN', ['base_url', 'site_url', 'cp_url'])
-            ->all()
-            ->pluck('parsed_value');
-        $extraDomains = ee('Config')->getFile()->get('allowed_preview_domains');
-        if (!empty($extraDomains)) {
-            if (!is_array($extraDomains)) {
-                $extraDomains = explode(',', $extraDomains);
-            }
-            $configuredUrls = array_merge($configuredUrls, $extraDomains);
-        }
-
-        foreach ($configuredUrls as $configuredUrl) {
-            $configuredUrl = trim($configuredUrl);
-            if ($configuredUrl === '') {
-                continue;
-            }
-            $normalized_configured = $normalize_origin($configuredUrl);
-            if (empty($normalized_configured)) {
-                continue;
-            }
-
-            $parts = parse_url($normalized_configured);
-            if (!$parts || empty($parts['host'])) {
-                continue;
-            }
-
-            $host = strtolower($parts['host']);
-            if (strpos($host, ':') !== false && strpos($host, '[') !== 0) {
-                $host = '[' . $host . ']';
-            }
-            $port = !empty($parts['port']) ? ':' . $parts['port'] : '';
-
-            $domain = $host . $port;
-            $domains = [$domain];
-
-            $host_for_alias = trim($host, '[]');
-            if ($host_for_alias === 'localhost' || $host_for_alias === '127.0.0.1') {
-                $domains = [
-                    'localhost' . $port,
-                    '127.0.0.1' . $port
-                ];
-            }
-            foreach ($domains as $d) {
-                $allAllowedOrigins[] = 'https://' . $d;
-                $allAllowedOrigins[] = 'http://' . $d;
-            }
-        }
-        $allAllowedOrigins = array_unique($allAllowedOrigins);
-
-        $normalized_from = $normalize_origin($from_origin);
+        $allowedOrigin = PreviewOrigin::normalize($allowedOrigin);
+        $normalized_from = PreviewOrigin::normalize($from_origin);
         if (!empty($origin_header) && !empty($normalized_from) && $normalized_from !== $allowedOrigin) {
             ee()->lang->load('content');
             return ee()->output->show_user_error('off', lang('preview_domain_error_instructions'), lang('preview_cannot_display'));
         }
 
-        if (empty($allowedOrigin) || !in_array($allowedOrigin, $allAllowedOrigins, true)) {
+        if (! PreviewOrigin::isAllowed($allowedOrigin)) {
             ee()->lang->load('content');
 
             return ee()->output->show_user_error('off', lang('preview_domain_error_instructions'), lang('preview_cannot_display'));
