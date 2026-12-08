@@ -601,6 +601,57 @@ And if you made it to this &#x1F573;&#xFE0F; you did pretty good.']
     }
 
     /**
+     * @dataProvider urlProvider
+     */
+    public function testUrl($content, $expected)
+    {
+        $text = (string) $this->format($content)->url();
+        $this->assertEquals($expected, $text);
+    }
+
+    public function urlProvider()
+    {
+        return [
+            'empty string' => ['', ''],
+            'bare http' => ['http', ''],
+            'bare http scheme' => ['http://', ''],
+            'bare https scheme' => ['https://', ''],
+            'uppercase bare http scheme' => ['HTTP://', ''],
+            'domain without scheme' => ['www.expressionengine.com', 'http://www.expressionengine.com'],
+            'domain with port without scheme' => ['example.com:8080', 'http://example.com:8080'],
+            'localhost with port without scheme' => ['localhost:8080', 'http://localhost:8080'],
+            'tel subdomain with port without scheme' => ['tel.example.com:8080', 'http://tel.example.com:8080'],
+            'sms subdomain with port without scheme' => ['sms.example.com:8080', 'http://sms.example.com:8080'],
+            'bare word tel without colon' => ['tel', 'http://tel'],
+            'bare word sms without colon' => ['sms', 'http://sms'],
+            'http url' => ['http://example.com', 'http://example.com'],
+            'https url' => ['https://example.com/path?a=1', 'https://example.com/path?a=1'],
+            'mailto url' => ['mailto:user@example.com', 'mailto:user@example.com'],
+            'sms standard E.164' => ['sms:+15555551234', 'sms:+15555551234'],
+            'sms with body parameter' => ['sms:+15555551234?body=Hello%20World', 'sms:+15555551234?body=Hello%20World'],
+            'sms 3-digit short code (911)' => ['sms:911', 'sms:911'],
+            'sms 5-digit number in port range' => ['sms:12345', 'sms:12345'],
+            'sms max port boundary' => ['sms:65535', 'sms:65535'],
+            'sms above port boundary (parse_url false)' => ['sms:65536', 'sms:65536'],
+            'sms 5-digit max (parse_url false)' => ['sms:99999', 'sms:99999'],
+            'sms 6-digit short code' => ['sms:741741', 'sms:741741'],
+            'sms uppercase scheme short code' => ['SMS:12345', 'SMS:12345'],
+            'tel standard E.164' => ['tel:+15555551234', 'tel:+15555551234'],
+            'tel with separators and extension' => ['tel:+1-555-555-1234;ext=123', 'tel:+1-555-555-1234;ext=123'],
+            'tel 3-digit short code (911)' => ['tel:911', 'tel:911'],
+            'tel 3-digit short code (988)' => ['tel:988', 'tel:988'],
+            'tel 5-digit number in port range' => ['tel:12345', 'tel:12345'],
+            'tel max port boundary' => ['tel:65535', 'tel:65535'],
+            'tel above port boundary (parse_url false)' => ['tel:65536', 'tel:65536'],
+            'tel 5-digit max (parse_url false)' => ['tel:99999', 'tel:99999'],
+            'tel uppercase scheme short code' => ['TEL:911', 'TEL:911'],
+            'tel hash code' => ['tel:#31#5551234', 'tel:#31#5551234'],
+            'legacy tel double slash' => ['tel://+15555551234', 'tel://+15555551234'],
+            'legacy tel double slash short code' => ['tel://911', 'tel://911'],
+        ];
+    }
+
+    /**
      * @dataProvider urlEncodeDecodeProvider
      */
     public function testUrlEncode($sample, $plus_encoded, $raw_encoded)

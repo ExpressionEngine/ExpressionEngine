@@ -316,6 +316,8 @@ $lang = array(
     /* URL */
     'url_ft_allowed_url_schemes' => 'Allowed URL Schemes',
 
+    'url_ft_deprecated_scheme' => 'Deprecated',
+
     'url_ft_invalid_url' => 'Invalid URL',
 
     'url_ft_invalid_url_scheme' => 'Your URL must begin with a valid scheme: %s',
