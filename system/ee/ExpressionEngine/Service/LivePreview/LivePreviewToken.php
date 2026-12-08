@@ -68,7 +68,7 @@ class LivePreviewToken
         $site_id = $site_id ?? (int) ee()->config->item('site_id');
         $session_id = (string) $this->session_delegate->userdata('session_id');
 
-        $origin_hash = $this->hashValue($this->normalizeOrigin($origin));
+        $origin_hash = $this->hashValue(PreviewOrigin::normalize($origin));
         $return_hash = $this->hashValue($this->normalizeReturn($return));
 
         $claims = [
@@ -205,19 +205,27 @@ class LivePreviewToken
             return null;
         }
 
-        $permission = ee('Permission', $meta['site_id'] ?? null);
+        $resolved_site_id = $meta['site_id'] ?? ee()->config->item('site_id');
         if ($session_member_id !== $member_id) {
-            $member = ee('Model')->get('Member', $member_id)->with('Roles')->first();
-            if (empty($member)) {
+            $member = ee('Model')->get('Member', $member_id)->with('Roles', 'PrimaryRole')->first();
+            if (empty($member) || ! $member->PrimaryRole) {
                 return null;
             }
+            $permissions = method_exists($member, 'getPermissionsForSite')
+                ? $member->getPermissionsForSite($resolved_site_id)
+                : $member->getPermissions();
             $permission = new Permission(
                 ee('Model'),
-                [],
-                $member->getPermissions(),
+                [
+                    'primary_role_id' => $member->PrimaryRole->getId(),
+                    'primary_role_name' => $member->PrimaryRole->name
+                ],
+                $permissions,
                 $member->Roles->getDictionary('role_id', 'name'),
-                $meta['site_id'] ?? ee()->config->item('site_id')
+                $resolved_site_id
             );
+        } else {
+            $permission = ee('Permission', $meta['site_id'] ?? null);
         }
 
         return [
@@ -237,39 +245,6 @@ class LivePreviewToken
         }
 
         return (string) $key;
-    }
-
-    /**
-     * Normalize an origin-like string to scheme://host[:port].
-     */
-    private function normalizeOrigin(?string $value): ?string
-    {
-        if (empty($value)) {
-            return null;
-        }
-
-        $value = trim($value);
-        if (strpos($value, '//') === 0) {
-            $value = (ee('Request')->isEncrypted() ? 'https:' : 'http:') . $value;
-        } elseif (!preg_match('#^https?://#i', $value)) {
-            $value = (ee('Request')->isEncrypted() ? 'https://' : 'http://') . $value;
-        }
-
-        $parts = parse_url($value);
-        if (!$parts || empty($parts['host'])) {
-            return null;
-        }
-
-        $scheme = !empty($parts['scheme']) ? strtolower($parts['scheme']) : (ee('Request')->isEncrypted() ? 'https' : 'http');
-        $host = strtolower($parts['host']);
-        if (strpos($host, ':') !== false && strpos($host, '[') !== 0) {
-            $host = '[' . $host . ']';
-        }
-        if (!empty($parts['port'])) {
-            $host .= ':' . $parts['port'];
-        }
-
-        return $scheme . '://' . $host;
     }
 
     /**
@@ -332,7 +307,7 @@ class LivePreviewToken
             return true;
         }
 
-        $normalized = $this->normalizeOrigin($origin);
+        $normalized = PreviewOrigin::normalize($origin);
         if (empty($normalized)) {
             return false;
         }
