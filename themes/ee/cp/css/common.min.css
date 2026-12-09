@@ -50186,6 +50186,22 @@ body[data-theme=contrast] .ee-sidebar__section-label {
   opacity: 1;
   font-weight: 600;
 }
+body[data-theme=contrast] .ee-sidebar__item.active,
+body[data-theme=contrast] .sidebar__link.active,
+body[data-theme=contrast] .add-on-layout .secondary-sidebar .sidebar__section-title a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link),
+.add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) {
+  font-weight: bold;
+}
+body[data-theme=contrast] .sidebar__link.active, body[data-theme=contrast] .add-on-layout .secondary-sidebar .sidebar__section-title a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link), .add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) {
+  background-color: var(--ee-bg-10);
+}
+body[data-theme=contrast] .breadcrumb li::after {
+  opacity: 1;
+}
+body[data-theme=contrast] .breadcrumb li a:hover {
+  color: var(--ee-link-hover);
+  background-color: var(--ee-gray-10);
+}
 body[data-theme=contrast] .button__within-dropdown:hover,
 body[data-theme=contrast] .button__within-dropdown:focus {
   background-color: var(--ee-bg-dropdown-hover);
@@ -50313,6 +50329,10 @@ body[data-theme=contrast] .fieldset-invalid > .field-control .c-colorpicker-inpu
 }
 body[data-theme=contrast] .panel__with-border {
   border: 1px solid var(--ee-border);
+}
+body[data-theme=contrast] .field-control.with-input-shortcut .input-shortcut {
+  color: var(--ee-text-tertiary);
+  background-color: var(--ee-bg-10);
 }
 body[data-theme=contrast] select:not([multiple]),
 body[data-theme=contrast] .select-popup:not([multiple]) {

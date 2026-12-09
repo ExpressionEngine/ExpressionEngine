@@ -4,6 +4,26 @@ body[data-theme="contrast"] {
     font-weight: 600;
   }
 
+  .ee-sidebar__item.active,
+  .sidebar__link.active {
+    font-weight: bold;
+  }
+
+  .sidebar__link.active {
+    background-color: color(bg-10);
+  }
+
+  .breadcrumb li {
+    &::after {
+      opacity: 1;
+    }
+
+    a:hover {
+      color: color(link-hover);
+      background-color: color(gray-10);
+    }
+  }
+
   .button__within-dropdown:hover,
   .button__within-dropdown:focus {
     background-color: var(--ee-bg-dropdown-hover);
@@ -209,6 +229,11 @@ body[data-theme="contrast"] {
 
   // Form controls
   // -------------------------------------------------------------------
+
+  .field-control.with-input-shortcut .input-shortcut {
+    color: color(text-tertiary);
+    background-color: color(bg-10);
+  }
 
   // The base arrow bakes in Snow's text-secondary (#8f90b0), which is 2.74:1 on the
   // #F0F0FF hover and focus fill. Use this theme's secondary text color.
