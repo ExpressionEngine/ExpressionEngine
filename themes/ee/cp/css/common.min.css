@@ -559,16 +559,16 @@ html.color-theme-in-transition *:after {
   --ee-bg-neutral-light: #ededed;
   --ee-bg-neutral-dark: #434249;
   --ee-bg-dropdown: #FFFFFF;
-  --ee-bg-dropdown-hover: #F0F0FF;
+  --ee-bg-dropdown-hover: #e5e5f2;
   --ee-bg-dropdown-selected: #EDEEFE;
-  --ee-dropdown-border: #e5e5f2;
-  --ee-border: #e5e5f2;
-  --ee-border-dark: #8484A5;
+  --ee-dropdown-border: #b2b2ca;
+  --ee-border: #b2b2ca;
+  --ee-border-dark: #9494b5;
   --ee-button-default-color: #101020;
   --ee-button-default-bg: #FFFFFF;
-  --ee-button-default-border: #d0d0df;
+  --ee-button-default-border: #b2b2ca;
   --ee-button-default-hover-bg: #F0F0FF;
-  --ee-button-default-hover-border: #d0d0df;
+  --ee-button-default-hover-border: #9494b5;
   --ee-button-primary-color: #ffffff;
   --ee-button-primary-bg: #5D63F1;
   --ee-button-primary-border: #5D63F1;
@@ -576,9 +576,9 @@ html.color-theme-in-transition *:after {
   --ee-button-primary-hover-border: #2e36ed;
   --ee-button-secondary-color: #343FBB;
   --ee-button-secondary-bg: #e0e2fc;
-  --ee-button-secondary-border: #e0e2fc;
+  --ee-button-secondary-border: #5D63F1;
   --ee-button-secondary-hover-bg: #cecffb;
-  --ee-button-secondary-hover-border: #cecffb;
+  --ee-button-secondary-hover-border: #2e36ed;
   --ee-button-secondary-alt-color: #101020;
   --ee-button-secondary-alt-bg: #FFFFFF;
   --ee-button-secondary-alt-border: #d0d0df;
@@ -623,27 +623,27 @@ html.color-theme-in-transition *:after {
   --ee-sidebar-text-faded: #686988;
   --ee-sidebar-text-active: #575FEC;
   --ee-sidebar-icon-active: #575FEC;
-  --ee-sidebar-bg-active: #f7f7fb;
+  --ee-sidebar-bg-active: #e5e5f2;
   --ee-sidebar-bg: #FFFFFF;
   --ee-sidebar-title-text: #707294;
   --ee-sidebar-title-bg: #FFFFFF;
-  --ee-sidebar-title-border-bottom: #e5e5f2;
+  --ee-sidebar-title-border-bottom: #b2b2ca;
   --ee-sidebar-bottom-bg: #FFFFFF;
-  --ee-sidebar-bottom-border-top: #e5e5f2;
+  --ee-sidebar-bottom-border-top: #b2b2ca;
   --ee-sidebar-title-bg-hover: #FFFFFF;
   --ee-sidebar-version-bg: #FFFFFF;
   --ee-sidebar-version-bg-hover: #F0F0FF;
-  --ee-sidebar-border: #e5e5f2;
+  --ee-sidebar-border: #b2b2ca;
   --ee-secondary-sidebar-item-bg: #f3f3f9;
   --ee-secondary-sidebar-item-icon: #686988;
   --ee-secondary-sidebar-item-bg-active: #f3f3f9;
   --ee-table-bg: #FFFFFF;
-  --ee-table-border: #e5e5f2;
+  --ee-table-border: #d0d0df;
   --ee-panel-bg: #FFFFFF;
-  --ee-panel-border: #e5e5f2;
-  --ee-panel-border-outer: transparent;
+  --ee-panel-border: #b2b2ca;
+  --ee-panel-border-outer: #b2b2ca;
   --ee-shadow-modal: rgba(69, 68, 85, 0.2);
-  --ee-shadow-dropdown: rgba(0, 0, 0, 0.1);
+  --ee-shadow-dropdown: rgba(0, 0, 0, 0.25);
   --ee-shadow-panel: rgba(0, 0, 0, 0.1);
   --ee-shadow-input: rgba(0, 0, 0, 0.05);
   --ee-shadow-button: rgba(0, 0, 0, 0.05);
@@ -655,13 +655,13 @@ html.color-theme-in-transition *:after {
   --ee-mark-bg: #fffbf1;
   --ee-form-section-title-border: #e5e5f2;
   --ee-key-border: #e5e5f2;
-  --ee-list-item-border: #e5e5f2;
+  --ee-list-item-border: #b2b2ca;
   --ee-tab-bar-border: #e5e5f2;
   --ee-code-border: #e5e5f2;
   --ee-add-on-card-border: #e5e5f2;
   --ee-lots-of-checkboxes-border: #e5e5f2;
   --ee-layout-item-border: #e5e5f2;
-  --ee-fluid-item-border: #e5e5f2;
+  --ee-fluid-item-border: #b2b2ca;
   --ee-slider-value-bg: #eaebfd;
   --ee-ee-update: #000;
   --ee-ee-update-bg: #eaebfd;
@@ -27656,6 +27656,10 @@ input[type=button].btn-block {
 
 .modal-wrap--small {
   max-width: 550px;
+}
+
+.modal-wrap.must-interact .dialog__close {
+  display: none;
 }
 
 .modal {
