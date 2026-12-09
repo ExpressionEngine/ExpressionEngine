@@ -5,11 +5,13 @@ body[data-theme="contrast"] {
   }
 
   .ee-sidebar__item.active,
-  .sidebar__link.active {
+  .sidebar__link.active,
+  .sidebar__section-title.active {
     font-weight: bold;
   }
 
-  .sidebar__link.active {
+  .sidebar__link.active,
+  .sidebar__section-title.active {
     background-color: color(bg-10);
   }
 

@@ -661,7 +661,7 @@ html.color-theme-in-transition *:after {
   --ee-list-item-border: #b2b2ca;
   --ee-tab-bar-border: #e5e5f2;
   --ee-code-border: #e5e5f2;
-  --ee-add-on-card-border: #e5e5f2;
+  --ee-add-on-card-border: #b2b2ca;
   --ee-lots-of-checkboxes-border: #e5e5f2;
   --ee-layout-item-border: #e5e5f2;
   --ee-fluid-bg: #f3f3f9;
@@ -50197,10 +50197,12 @@ body[data-theme=contrast] .ee-sidebar__section-label {
 body[data-theme=contrast] .ee-sidebar__item.active,
 body[data-theme=contrast] .sidebar__link.active,
 body[data-theme=contrast] .add-on-layout .secondary-sidebar .sidebar__section-title a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link),
-.add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) {
+.add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link),
+body[data-theme=contrast] .sidebar__section-title.active {
   font-weight: bold;
 }
-body[data-theme=contrast] .sidebar__link.active, body[data-theme=contrast] .add-on-layout .secondary-sidebar .sidebar__section-title a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link), .add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) {
+body[data-theme=contrast] .sidebar__link.active, body[data-theme=contrast] .add-on-layout .secondary-sidebar .sidebar__section-title a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link), .add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link),
+body[data-theme=contrast] .sidebar__section-title.active {
   background-color: var(--ee-bg-10);
 }
 body[data-theme=contrast] .breadcrumb li::after {
