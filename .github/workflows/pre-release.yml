@@ -9,6 +9,14 @@ on:
     branches:
       - 'feature/7.x/cypress-12'
 
+env:
+  # Chrome major version the Cypress tests run in. Pinned because Cypress 14
+  # stops at the second spec in Chrome 158 and newer
+  # (https://github.com/cypress-io/cypress/issues/35195). Set to '' to go back
+  # to the Chrome that comes with the runner, once Cypress is 15.21.2 or
+  # newer. The same setting is in tests.yml and tests-minimal.yml.
+  CHROME_VERSION_PIN: '157'
+
 jobs:
   build:
     if: github.event.pull_request.draft == false
@@ -217,10 +225,18 @@ jobs:
                 php -S 127.0.0.1:8889 tests/cypress/support/update-server-proxy.php > /home/runner/update-server-proxy.log 2>&1 &
                 curl --silent --show-error --fail-with-body --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:8889/
 
+            # Skipped when CHROME_VERSION_PIN, set at the top of this file, is empty: the tests then use the runner's Chrome
+            - name: Install pinned Chrome version
+              if: env.CHROME_VERSION_PIN != ''
+              uses: browser-actions/setup-chrome@latest
+              id: setup-chrome
+              with:
+                chrome-version: ${{ env.CHROME_VERSION_PIN }}
+
             - name: Run 1-click Updater Tests
               uses: cypress-io/github-action@v6
               with:
-                browser: chrome
+                browser: ${{ steps.setup-chrome.outputs.chrome-path || 'chrome' }}
                 working-directory: tests/cypress
                 config: specPattern=cypress/integration/updater/**.ee6.js
                 record: true

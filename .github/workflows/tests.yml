@@ -14,6 +14,15 @@ on:
         required: false
         default: false
 
+env:
+  # Chrome major version the Cypress tests run in. Pinned because Cypress 14
+  # stops at the second spec in Chrome 158 and newer
+  # (https://github.com/cypress-io/cypress/issues/35195). Set to '' to go back
+  # to the version before the current stable release, once Cypress is
+  # 15.21.2 or newer. The same setting is in tests-minimal.yml and
+  # pre-release.yml.
+  CHROME_VERSION_PIN: '157'
+
 jobs:
 
     cancel-running-tests:
@@ -202,9 +211,15 @@ jobs:
             # This will get a Stable Chrome version that is 2 releases back from latest, and install it
             # It gets the version from the Official Chromium Dash API
             # Get a couple releases back ensures we do not run into the issue where not all runners have the latest version
+            # CHROME_VERSION_PIN, set at the top of this file, takes the place of that version while it has a value
             - name: Get Chrome Version
               id: get-chrome-version
               run: |
+                if [ -n "$CHROME_VERSION_PIN" ]; then
+                  echo "Pinned major version of Chrome: $CHROME_VERSION_PIN"
+                  echo "chrome_version=$CHROME_VERSION_PIN" >> $GITHUB_OUTPUT
+                  exit 0
+                fi
                 latest_version=$(curl -s 'https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Linux&num=1&offset=0' | jq -r '.[0].version')
                 major_version=$(echo $latest_version | cut -d '.' -f 1)
                 previous_major_version=$((major_version - 1))
