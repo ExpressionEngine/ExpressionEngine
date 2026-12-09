@@ -39,7 +39,7 @@
         }
         ?>
     </head>
-    <body data-ee-version="<?=APP_VER?>" id="top"<?php echo isset($body_class) ? ' class="' . $body_class . '"' : ''; ?>>
+    <body data-ee-version="<?=APP_VER?>"<?= ! empty($default_cp_theme) ? ' data-theme="' . $default_cp_theme . '"' : '' ?> id="top"<?php echo isset($body_class) ? ' class="' . $body_class . '"' : ''; ?>>
         <script type="text/javascript">
         var currentTheme = localStorage.getItem('theme');
 
