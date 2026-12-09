@@ -9,7 +9,7 @@
 		<?php endif; ?>
 		<?=ee()->view->head_link('css/common.min.css'); ?>
 	</head>
-	<body data-ee-version="<?=APP_VER?>">
+	<body data-ee-version="<?=APP_VER?>"<?= ! empty($default_cp_theme) ? ' data-theme="' . $default_cp_theme . '"' : '' ?>>
 		<script type="text/javascript">
 			var currentTheme = localStorage.getItem('theme');
 

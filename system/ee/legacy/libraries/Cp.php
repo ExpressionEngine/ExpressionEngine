@@ -14,6 +14,15 @@
  */
 class Cp
 {
+    public const VALID_THEMES = array(
+        'light',
+        'dark',
+        'slate',
+        'contrast',
+        'snow',
+        'pink',
+    );
+
     private $view;
 
     protected $its_all_in_your_head = array();
@@ -1126,6 +1135,25 @@ class Cp
         $changelog_url = DOC_URL . 'installation/changelog.html#version-' . $version;
 
         return $changelog_url;
+    }
+
+    /**
+     * Return the configured default Control Panel theme, or an empty string
+     * when no valid default is configured.
+     *
+     * @return string
+     */
+    public function getDefaultTheme()
+    {
+        $theme = ee()->config->item('default_cp_theme');
+
+        if (! is_string($theme)) {
+            return '';
+        }
+
+        $theme = strtolower(trim($theme));
+
+        return in_array($theme, self::VALID_THEMES, true) ? $theme : '';
     }
 }
 

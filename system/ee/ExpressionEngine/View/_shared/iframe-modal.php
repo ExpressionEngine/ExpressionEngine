@@ -14,7 +14,7 @@
         }
         ?>
 	</head>
-	<body data-ee-version="<?=APP_VER?>" class="<?php if (isset($pro_class)) echo $pro_class; ?> app-modal-inner">
+	<body data-ee-version="<?=APP_VER?>"<?= (! isset($pro_class) && ! empty($default_cp_theme)) ? ' data-theme="' . $default_cp_theme . '"' : '' ?> class="<?php if (isset($pro_class)) echo $pro_class; ?> app-modal-inner">
 		<?php if (!isset($pro_class)): ?>
 		<script type="text/javascript">
 		var currentTheme = localStorage.getItem('theme');
