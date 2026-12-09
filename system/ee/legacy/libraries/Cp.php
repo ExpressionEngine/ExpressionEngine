@@ -327,7 +327,15 @@ class Cp
 
         ee()->view->pro_license_status = '';
 
-        $pro_status = !ee('pro:Access')->requiresValidLicense() ? 'skip' : (string) ee('Addon')->get('pro')->checkCachedLicenseResponse();
+        if (ee('pro:Access')->requiresValidLicense()) {
+            $pro_status = (string) ee('Addon')->get('pro')->checkCachedLicenseResponse();
+        } else {
+            // A site with one control panel member needs no license and is
+            // shown as free, unless it has a license key in good standing
+            $pro_status = empty(ee()->config->item('site_license_key')) ? '' : (string) ee('License/Status')->statusFor('pro');
+            $pro_status = in_array($pro_status, ['valid', 'update_available'], true) ? $pro_status : 'skip';
+        }
+
         switch ($pro_status) {
             case 'update_available':
                 ee()->view->pro_license_status = 'valid';
