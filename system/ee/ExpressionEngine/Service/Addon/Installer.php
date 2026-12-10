@@ -253,9 +253,16 @@ class Installer
             $row->save();
         }
 
-        $defaultSettings = ($firstInstalled && $firstInstalled->settings !== false)
-            ? $firstInstalled->settings
-            : $this->settings;
+        $defaultSettings = $this->settings;
+        if ($firstInstalled) {
+            $rawSettings = $firstInstalled->getRawProperty('settings');
+            if ($rawSettings !== null && $rawSettings !== '') {
+                $installedSettings = $firstInstalled->settings;
+                if ($installedSettings !== false) {
+                    $defaultSettings = $installedSettings;
+                }
+            }
+        }
         $defaultVersion = $firstInstalled ? $firstInstalled->version : $this->addon->getVersion();
 
         foreach ($inserts as $decl) {

@@ -57,6 +57,10 @@ class Extension extends Model
 
     public function get__settings()
     {
+        if ($this->settings === null || $this->settings === '') {
+            return [];
+        }
+
         return unserialize($this->settings);
     }
 }

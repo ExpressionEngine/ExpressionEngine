@@ -282,6 +282,7 @@ class InstallerHooksTest extends TestCase
         $this->installer->update('1.0');
 
         $this->assertCount(2, $this->rows);
+        $this->assertSame([], $this->rows[0]->settings);
         $this->assertSame(['mode' => 'fallback'], $this->rows[1]->settings);
     }
 
