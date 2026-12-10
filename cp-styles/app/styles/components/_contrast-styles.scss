@@ -4,9 +4,63 @@ body[data-theme="contrast"] {
     font-weight: 600;
   }
 
+  .ee-sidebar__item.active,
+  .sidebar__link.active,
+  .sidebar__section-title.active {
+    font-weight: bold;
+  }
+
+  .sidebar__link.active,
+  .sidebar__section-title.active {
+    color: color(sidebar-text-active);
+    background-color: color(bg-10);
+  }
+
+  .sidebar__link.active i {
+    color: color(sidebar-icon-active);
+  }
+
+  // The current page is otherwise marked only by an accent border, which is 1.21:1 against the
+  // other page links' edge.
+  .pagination__item--active .pagination__link {
+    color: color(text-primary);
+    font-weight: bold;
+    background-color: color(accent-light);
+  }
+
+  // Keep an open filter button's edge as dark as a hovered one.
+  .filter-bar__button.dropdown-open {
+    border-color: color(button-default-hover-border);
+  }
+
+  .breadcrumb li {
+    &::after {
+      opacity: 1;
+    }
+
+    a:hover {
+      color: color(link-hover);
+      background-color: color(gray-10);
+    }
+  }
+
   .button__within-dropdown:hover,
   .button__within-dropdown:focus {
     background-color: var(--ee-bg-dropdown-hover);
+  }
+
+  // Secondary text inside rows that take the bg-dropdown-hover fill while hovered, focused or
+  // active. text-secondary is 4.24:1 on that fill.
+  .field-conditionset .rules .rule .short-name,
+  .dropdown__link-entryId,
+  .dropdown__link-right,
+  .dropdown__link-shortcut {
+    color: color(text-tertiary);
+  }
+
+  // The Jump menu's context label is also .meta-info, which sets its color with !important.
+  .jump-menu__link-right {
+    color: color(text-tertiary) !important;
   }
 
   // Selected and focused items
@@ -210,6 +264,11 @@ body[data-theme="contrast"] {
   // Form controls
   // -------------------------------------------------------------------
 
+  .field-control.with-input-shortcut .input-shortcut {
+    color: color(text-tertiary);
+    background-color: color(bg-10);
+  }
+
   // The base arrow bakes in Snow's text-secondary (#8f90b0), which is 2.74:1 on the
   // #F0F0FF hover and focus fill. Use this theme's secondary text color.
   select:not([multiple]),
@@ -370,7 +429,7 @@ body[data-theme="contrast"] {
   }
 
   .rx-popup .rx-popup-items .rx-popup-item .rx-popup-item-shortcut {
-    color: var(--ee-text-secondary);
+    color: var(--ee-text-tertiary);
     opacity: 1;
   }
 

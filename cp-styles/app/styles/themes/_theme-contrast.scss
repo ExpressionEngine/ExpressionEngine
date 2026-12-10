@@ -21,11 +21,15 @@ $gray-50: desaturate(darken($gray-0, 55), 15);
 $gray-60: desaturate(darken($gray-0, 80), 15);
 $gray-70: darken($gray-0, 90);
 
+// Edge of checkboxes, radios and default buttons: at least 3:1 on every fill up to $gray-10.
+$border-dark: darken($gray-40, 10%);
+
 // Base Text - Accessibility contrast Theme
 $text-primary: $gray-70;
 $text-normal: $gray-70;
 $text-secondary: #686988;
 $text-tertiary: #4D4E71;
+$text-accent: #343FBB; // Brand-colored text on light fills
 $text-placeholder: $text-secondary;
 $text-selection: $text-primary;
 $text-selection-bg: lighten($brand-primary, 25%);
@@ -99,20 +103,20 @@ $contrast-theme: (
 
   // Dropdowns
   bg-dropdown: $gray-blank,
-  bg-dropdown-hover: #F0F0FF,
+  bg-dropdown-hover: $gray-10,
   bg-dropdown-selected: #EDEEFE,
-  dropdown-border: $gray-10,
+  dropdown-border: $gray-30,
 
 	// Borders
-	border: $gray-10,
-	border-dark: #8484A5,
+	border: $gray-30,
+	border-dark: $border-dark,
 
 	// Buttons
   button-default-color: $text-primary,
   button-default-bg: $gray-blank,
-  button-default-border: $gray-20,
+  button-default-border: $border-dark,
   button-default-hover-bg: #F0F0FF,
-  button-default-hover-border: $gray-20,
+  button-default-hover-border: $gray-50,
 
   button-primary-color: #ffffff,
 	button-primary-bg: $brand-primary,
@@ -120,11 +124,11 @@ $contrast-theme: (
 	button-primary-hover-bg: darken($brand-primary, 10%),
   button-primary-hover-border: darken($brand-primary, 10%),
 
-  button-secondary-color: #343FBB,
+  button-secondary-color: $text-accent,
 	button-secondary-bg: lighten($brand-primary, 28%),
-  button-secondary-border: lighten($brand-primary, 28%),
+  button-secondary-border: $brand-primary,
 	button-secondary-hover-bg: lighten($brand-primary, 24%),
-  button-secondary-hover-border: lighten($brand-primary, 24%),
+  button-secondary-hover-border: darken($brand-primary, 10%),
 
   // deprecated - replaced by button--default
   button-secondary-alt-color: $text-primary,
@@ -183,19 +187,19 @@ $contrast-theme: (
   sidebar-text: #2A2C3C,
   sidebar-text-primary: $text-normal,
   sidebar-text-faded: $text-secondary,
-  sidebar-text-active: #575FEC,
-  sidebar-icon-active: #575FEC,
-  sidebar-bg-active: #f7f7fb,
+  sidebar-text-active: $text-accent,
+  sidebar-icon-active: $text-accent,
+  sidebar-bg-active: $gray-10,
   sidebar-bg: $gray-blank,
   sidebar-title-text: #707294,
   sidebar-title-bg: $gray-blank,
-  sidebar-title-border-bottom: $gray-10,
+  sidebar-title-border-bottom: $gray-30,
   sidebar-bottom-bg: $gray-blank,
-  sidebar-bottom-border-top: $gray-10,
+  sidebar-bottom-border-top: $gray-30,
   sidebar-title-bg-hover: $gray-blank,
   sidebar-version-bg: $gray-blank,
   sidebar-version-bg-hover: #F0F0FF,
-  sidebar-border: $gray-10,
+  sidebar-border: $gray-30,
 
   secondary-sidebar-item-bg: $gray-5,
   secondary-sidebar-item-icon: $text-secondary,
@@ -203,16 +207,16 @@ $contrast-theme: (
 
   // Tables
   table-bg: $gray-blank,
-  table-border: $gray-10,
+  table-border: $gray-20,
 
   // Panels
   panel-bg: $gray-blank,
-  panel-border: $gray-10,
-  panel-border-outer: transparent,
+  panel-border: $gray-30,
+  panel-border-outer: $gray-30,
 
   // Shadows
   shadow-modal: rgba(69, 68, 85, 0.2),
-  shadow-dropdown: rgba(0, 0, 0, 0.1),
+  shadow-dropdown: rgba(0, 0, 0, 0.25),
   shadow-panel: rgb(0, 0, 0, 0.1),
   shadow-input: rgb(0, 0, 0, 0.05),
   shadow-button: rgb(0, 0, 0, 0.05),
@@ -228,13 +232,14 @@ $contrast-theme: (
 	mark-bg: lighten($brand-warning, 45%),
   form-section-title-border: $gray-10,
   key-border: $gray-10,
-  list-item-border: $gray-10,
+  list-item-border: $gray-30,
   tab-bar-border: $gray-10,
   code-border: $gray-10,
-  add-on-card-border: $gray-10,
+  add-on-card-border: $gray-30,
   lots-of-checkboxes-border: $gray-10,
   layout-item-border: $gray-10,
-  fluid-item-border: $gray-10,
+  fluid-bg: $gray-5,
+  fluid-item-border: $gray-30,
   slider-value-bg: lighten($brand-primary, 30%),
 
   // EE Update Indicators
