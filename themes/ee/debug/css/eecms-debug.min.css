@@ -573,12 +573,12 @@ html.color-theme-in-transition *:after {
   --ee-bg-dropdown-selected: #EDEEFE;
   --ee-dropdown-border: #b2b2ca;
   --ee-border: #b2b2ca;
-  --ee-border-dark: #9494b5;
+  --ee-border-dark: #7575a0;
   --ee-button-default-color: #101020;
   --ee-button-default-bg: #FFFFFF;
-  --ee-button-default-border: #b2b2ca;
+  --ee-button-default-border: #7575a0;
   --ee-button-default-hover-bg: #F0F0FF;
-  --ee-button-default-hover-border: #9494b5;
+  --ee-button-default-hover-border: #5c5c86;
   --ee-button-primary-color: #ffffff;
   --ee-button-primary-bg: #5D63F1;
   --ee-button-primary-border: #5D63F1;
@@ -631,8 +631,8 @@ html.color-theme-in-transition *:after {
   --ee-sidebar-text: #2A2C3C;
   --ee-sidebar-text-primary: #101020;
   --ee-sidebar-text-faded: #686988;
-  --ee-sidebar-text-active: #575FEC;
-  --ee-sidebar-icon-active: #575FEC;
+  --ee-sidebar-text-active: #343FBB;
+  --ee-sidebar-icon-active: #343FBB;
   --ee-sidebar-bg-active: #e5e5f2;
   --ee-sidebar-bg: #FFFFFF;
   --ee-sidebar-title-text: #707294;

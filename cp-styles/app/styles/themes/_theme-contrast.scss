@@ -21,11 +21,15 @@ $gray-50: desaturate(darken($gray-0, 55), 15);
 $gray-60: desaturate(darken($gray-0, 80), 15);
 $gray-70: darken($gray-0, 90);
 
+// Edge of checkboxes, radios and default buttons: at least 3:1 on every fill up to $gray-10.
+$border-dark: darken($gray-40, 10%);
+
 // Base Text - Accessibility contrast Theme
 $text-primary: $gray-70;
 $text-normal: $gray-70;
 $text-secondary: #686988;
 $text-tertiary: #4D4E71;
+$text-accent: #343FBB; // Brand-colored text on light fills
 $text-placeholder: $text-secondary;
 $text-selection: $text-primary;
 $text-selection-bg: lighten($brand-primary, 25%);
@@ -105,14 +109,14 @@ $contrast-theme: (
 
 	// Borders
 	border: $gray-30,
-	border-dark: $gray-40,
+	border-dark: $border-dark,
 
 	// Buttons
   button-default-color: $text-primary,
   button-default-bg: $gray-blank,
-  button-default-border: $gray-30,
+  button-default-border: $border-dark,
   button-default-hover-bg: #F0F0FF,
-  button-default-hover-border: $gray-40,
+  button-default-hover-border: $gray-50,
 
   button-primary-color: #ffffff,
 	button-primary-bg: $brand-primary,
@@ -120,7 +124,7 @@ $contrast-theme: (
 	button-primary-hover-bg: darken($brand-primary, 10%),
   button-primary-hover-border: darken($brand-primary, 10%),
 
-  button-secondary-color: #343FBB,
+  button-secondary-color: $text-accent,
 	button-secondary-bg: lighten($brand-primary, 28%),
   button-secondary-border: $brand-primary,
 	button-secondary-hover-bg: lighten($brand-primary, 24%),
@@ -183,8 +187,8 @@ $contrast-theme: (
   sidebar-text: #2A2C3C,
   sidebar-text-primary: $text-normal,
   sidebar-text-faded: $text-secondary,
-  sidebar-text-active: #575FEC,
-  sidebar-icon-active: #575FEC,
+  sidebar-text-active: $text-accent,
+  sidebar-icon-active: $text-accent,
   sidebar-bg-active: $gray-10,
   sidebar-bg: $gray-blank,
   sidebar-title-text: #707294,

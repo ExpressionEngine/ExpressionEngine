@@ -566,12 +566,12 @@ html.color-theme-in-transition *:after {
   --ee-bg-dropdown-selected: #EDEEFE;
   --ee-dropdown-border: #b2b2ca;
   --ee-border: #b2b2ca;
-  --ee-border-dark: #9494b5;
+  --ee-border-dark: #7575a0;
   --ee-button-default-color: #101020;
   --ee-button-default-bg: #FFFFFF;
-  --ee-button-default-border: #b2b2ca;
+  --ee-button-default-border: #7575a0;
   --ee-button-default-hover-bg: #F0F0FF;
-  --ee-button-default-hover-border: #9494b5;
+  --ee-button-default-hover-border: #5c5c86;
   --ee-button-primary-color: #ffffff;
   --ee-button-primary-bg: #5D63F1;
   --ee-button-primary-border: #5D63F1;
@@ -624,8 +624,8 @@ html.color-theme-in-transition *:after {
   --ee-sidebar-text: #2A2C3C;
   --ee-sidebar-text-primary: #101020;
   --ee-sidebar-text-faded: #686988;
-  --ee-sidebar-text-active: #575FEC;
-  --ee-sidebar-icon-active: #575FEC;
+  --ee-sidebar-text-active: #343FBB;
+  --ee-sidebar-icon-active: #343FBB;
   --ee-sidebar-bg-active: #e5e5f2;
   --ee-sidebar-bg: #FFFFFF;
   --ee-sidebar-title-text: #707294;
@@ -50203,7 +50203,19 @@ body[data-theme=contrast] .sidebar__section-title.active {
 }
 body[data-theme=contrast] .sidebar__link.active, body[data-theme=contrast] .add-on-layout .secondary-sidebar .sidebar__section-title a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link), .add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link),
 body[data-theme=contrast] .sidebar__section-title.active {
+  color: var(--ee-sidebar-text-active);
   background-color: var(--ee-bg-10);
+}
+body[data-theme=contrast] .sidebar__link.active i, body[data-theme=contrast] .add-on-layout .secondary-sidebar .sidebar__section-title a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) i, .add-on-layout .secondary-sidebar .sidebar__section-title body[data-theme=contrast] a.active:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) i {
+  color: var(--ee-sidebar-icon-active);
+}
+body[data-theme=contrast] .pagination__item--active .pagination__link {
+  color: var(--ee-text-primary);
+  font-weight: bold;
+  background-color: var(--ee-accent-light);
+}
+body[data-theme=contrast] .filter-bar__button.dropdown-open {
+  border-color: var(--ee-button-default-hover-border);
 }
 body[data-theme=contrast] .breadcrumb li::after {
   opacity: 1;
@@ -50215,6 +50227,15 @@ body[data-theme=contrast] .breadcrumb li a:hover {
 body[data-theme=contrast] .button__within-dropdown:hover,
 body[data-theme=contrast] .button__within-dropdown:focus {
   background-color: var(--ee-bg-dropdown-hover);
+}
+body[data-theme=contrast] .field-conditionset .rules .rule .short-name,
+body[data-theme=contrast] .dropdown__link-entryId,
+body[data-theme=contrast] .dropdown__link-right,
+body[data-theme=contrast] .dropdown__link-shortcut {
+  color: var(--ee-text-tertiary);
+}
+body[data-theme=contrast] .jump-menu__link-right {
+  color: var(--ee-text-tertiary) !important;
 }
 body[data-theme=contrast] .select__dropdown-item--selected {
   background-color: var(--ee-bg-dropdown-selected);
@@ -50445,7 +50466,7 @@ body[data-theme=contrast] .app-modal__dismiss span {
   opacity: 1;
 }
 body[data-theme=contrast] .rx-popup .rx-popup-items .rx-popup-item .rx-popup-item-shortcut {
-  color: var(--ee-text-secondary);
+  color: var(--ee-text-tertiary);
   opacity: 1;
 }
 body[data-theme=contrast] .fluid__item--collapsed .field-instruct label {
