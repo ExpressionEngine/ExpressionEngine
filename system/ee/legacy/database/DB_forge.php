@@ -196,8 +196,13 @@ class CI_DB_forge
         }
 
         $sql = $this->_rename_table($this->db->dbprefix . $table_name, $this->db->dbprefix . $new_table_name);
+        $result = $this->db->query($sql);
 
-        return $this->db->query($sql);
+        if ($result !== false) {
+            $this->clearTableCache($table_name, $new_table_name);
+        }
+
+        return $result;
     }
 
     /**
@@ -337,6 +342,34 @@ class CI_DB_forge
         unset($this->db->data_cache['field_names'][$table]);
 
         return true;
+    }
+
+    /**
+     * Invalidate cached table names and affected field lists on both this
+     * forge's database driver and the shared legacy facade database driver.
+     *
+     * @param string ...$tables Unprefixed table names affected by the rename
+     * @return void
+     */
+    private function clearTableCache(...$tables)
+    {
+        $drivers = [$this->db];
+
+        if (function_exists('ee') && isset(ee()->db) && ee()->db !== $this->db) {
+            $drivers[] = ee()->db;
+        }
+
+        foreach ($drivers as $driver) {
+            if (isset($driver->data_cache['table_names'])) {
+                unset($driver->data_cache['table_names']);
+            }
+
+            foreach ($tables as $table) {
+                if ($table !== '' && isset($driver->data_cache['field_names'][$table])) {
+                    unset($driver->data_cache['field_names'][$table]);
+                }
+            }
+        }
     }
 
     /**
