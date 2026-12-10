@@ -265,6 +265,13 @@ $(document).ready(function () {
 					}
 				},
 				data: publishForm.serialize(),
+				error: function(xhr, status, error) {
+					if (status === 'abort') return;
+
+					_.defer(function() {
+						throw error;
+					});
+				},
 				complete: function(xhr) {
 					if (version !== previewVersion) return;
 					ajaxRequest = null;

@@ -366,7 +366,7 @@ class Translate extends Utilities
         $vars['base_url'] = ee('CP/URL')->make('utilities/translate/' . $language . '/save/' . $file);
         $vars['buttons'] = array(
             array(
-                'name' => 'submit',
+                'name' => '',
                 'type' => 'submit',
                 'value' => 'save',
                 'shortcut' => 's',
