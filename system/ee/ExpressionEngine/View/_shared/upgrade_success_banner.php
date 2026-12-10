@@ -41,7 +41,7 @@ $site_date = ee()->localize->format_date('%Y-%m-%d', $_SERVER['REQUEST_TIME'] ??
             <a href="https://expressionengine.com/blog/expressionengine-6-end-of-life-is-coming-plan-your-upgrade-now" class="upgrade-success-banner__blurb" target="_blank">
                 <i class="fas fa-exclamation-triangle fa-fw"></i>
                 <h6>ExpressionEngine 6 End of Life</h6>
-                <p>December 31, 2026 marks the end of support for ExpressionEngine 6. See how to plan your upgrade to ExpressionEngine 8. <span class="upgrade-success-banner__blurb-learn">Find out more&hellip;</span></p>
+                <p>December 31, 2026 marks the end of support for ExpressionEngine 6. See how to plan your upgrade to the latest version of ExpressionEngine. <span class="upgrade-success-banner__blurb-learn">Find out more&hellip;</span></p>
             </a>
             <a href="https://expressionengine.com/blog/expressionengine-7.6.0" class="upgrade-success-banner__blurb" target="_blank">
                 <i class="fas fa-star fa-fw"></i>
