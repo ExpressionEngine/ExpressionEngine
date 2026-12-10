@@ -154,16 +154,17 @@ class Select_ft extends OptionFieldtype
     }
 
     /**
-     * :label modifier
+     * Render the option label for the :label modifier.
+     *
+     * @param string|int|null $data Stored option value.
+     * @param array $params Parameters passed to the field in the template.
+     * @param string|false $tagdata Content between the variable pair tags.
+     * @return string
      */
     public function replace_label($data, $params = array(), $tagdata = false)
     {
         $pairs = $this->get_setting('value_label_pairs');
-        if (isset($pairs[$data])) {
-            $data = $pairs[$data];
-        }
-
-        $data = $this->processTypograpghy($data);
+        $data = $this->processTypograpghy($pairs[$data ?? ''] ?? $data);
 
         return $this->replace_tag($data, $params, $tagdata);
     }
