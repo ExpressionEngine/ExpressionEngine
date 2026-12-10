@@ -436,12 +436,12 @@ abstract class OptionFieldtype extends EE_Fieldtype
     }
 
     /**
-     * Parses a multi select field as a single variable
+     * Render option values as a single variable.
      *
-     * @param   array   $data   Entry field data
-     * @param   array   $params Params passed to the field via the template
-     * @param   array   $forceValue Whether to force returning value and not label
-     * @return  string Parsed template string
+     * @param array $data Entry field values.
+     * @param array $params Parameters passed to the field in the template.
+     * @param bool $forceValue Whether to render the raw values.
+     * @return string
      */
     protected function _parse_single($data, $params, $forceValue = false)
     {
@@ -457,9 +457,7 @@ abstract class OptionFieldtype extends EE_Fieldtype
 
         if (!$forceValue && ! empty($pairs)) {
             foreach ($data as $key => $value) {
-                if (isset($pairs[$value])) {
-                    $data[$key] = $pairs[$value];
-                }
+                $data[$key] = $pairs[$value ?? ''] ?? $value;
             }
         }
 
@@ -486,13 +484,13 @@ abstract class OptionFieldtype extends EE_Fieldtype
     }
 
     /**
-    * Parses a multi select field as a variable pair
-    *
-    * @param    array   $data   Entry field data
-    * @param    array   $params Params passed to the field via the template
-    * @param    string  $tagdata    String between the variable pair
-    * @return   string  Parsed template string
-    */
+     * Render option values as a variable pair.
+     *
+     * @param array $data Entry field values.
+     * @param array $params Parameters passed to the field in the template.
+     * @param string $tagdata Content between the variable pair tags.
+     * @return string
+     */
     protected function _parse_multi($data, $params, $tagdata)
     {
         $chunk = '';
@@ -510,15 +508,11 @@ abstract class OptionFieldtype extends EE_Fieldtype
         foreach ($data as $key => $item) {
             if (! $limit or $key < $limit) {
                 $vars['item'] = $item;
-                $vars['item:label'] = $item;
+                $vars['item:label'] = $pairs[$item ?? ''] ?? $item;
                 $vars['item:value'] = $item;
                 $vars['count'] = $key + 1;  // {count} parameter
                 $vars['index'] = $key;
                 $vars['total_items'] = $total_items;
-
-                if (isset($pairs[$item])) {
-                    $vars['item:label'] = $pairs[$item];
-                }
 
                 $tmp = ee()->functions->prep_conditionals($tagdata, $vars);
                 $raw_chunk .= ee()->functions->var_swap($tmp, $vars);
