@@ -2182,7 +2182,11 @@ class Filemanager
 
         ee()->load->library('upload', $config);
 
-        if (! ee()->upload->file_overwrite($old_file_name, $new_file_name)) {
+        // A collision may leave a trailing dot on an otherwise extensionless upload.
+        $both_extensionless = $new_file_name !== '' && strpos($new_file_name, '.') === false
+            && pathinfo(rtrim($old_file_name, '. '), PATHINFO_EXTENSION) === '';
+
+        if (! ee()->upload->file_overwrite($old_file_name, $new_file_name, ! $both_extensionless)) {
             return array('error' => ee()->upload->display_errors());
         }
 

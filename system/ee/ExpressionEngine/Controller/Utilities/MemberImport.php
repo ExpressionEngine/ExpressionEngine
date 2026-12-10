@@ -31,13 +31,23 @@ class MemberImport extends Utilities
     }
 
     /**
+     * Require access to both Utilities and the member import tool.
+     *
+     * @return void
+     */
+    private function authorizeImport()
+    {
+        if (! ee('Permission')->can('access_utilities') || ! ee('Permission')->can('access_import')) {
+            show_error(lang('unauthorized_access'), 403);
+        }
+    }
+
+    /**
      * Member import
      */
     public function index()
     {
-        if (! ee('Permission')->can('access_utilities')) {
-            show_error(lang('unauthorized_access'), 403);
-        }
+        $this->authorizeImport();
 
         if (! AJAX_REQUEST) {
             if (! ee('Filesystem')->exists($this->cache)) {
@@ -244,9 +254,7 @@ class MemberImport extends Utilities
      */
     public function memberImportConfirm()
     {
-        if (! ee('Permission')->can('access_utilities')) {
-            show_error(lang('unauthorized_access'), 403);
-        }
+        $this->authorizeImport();
 
         ee()->lang->loadfile('settings');
 
@@ -322,9 +330,7 @@ class MemberImport extends Utilities
      */
     public function processXml()
     {
-        if (! ee('Permission')->can('access_utilities')) {
-            show_error(lang('unauthorized_access'), 403);
-        }
+        $this->authorizeImport();
 
         ee()->lang->loadfile('member_import');
 
@@ -407,9 +413,7 @@ class MemberImport extends Utilities
      */
     public function validateXml($xml)
     {
-        if (! ee('Permission')->can('access_utilities')) {
-            show_error(lang('unauthorized_access'), 403);
-        }
+        $this->authorizeImport();
 
         ee()->lang->loadfile('members');
         ee()->lang->loadfile('member_import');
@@ -609,9 +613,7 @@ class MemberImport extends Utilities
      */
     public function doImport()
     {
-        if (! ee('Permission')->can('access_utilities')) {
-            show_error(lang('unauthorized_access'), 403);
-        }
+        $this->authorizeImport();
 
         //  Set our optional default values
         $this->default_fields['role_id'] = ee()->input->post('role_id');
@@ -790,9 +792,7 @@ class MemberImport extends Utilities
      */
     public function createCustomFields()
     {
-        if (! ee('Permission')->can('access_utilities')) {
-            show_error(lang('unauthorized_access'), 403);
-        }
+        $this->authorizeImport();
 
         $this->_create_custom_validation();
 

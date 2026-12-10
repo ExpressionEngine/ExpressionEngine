@@ -180,9 +180,17 @@ abstract class AbstractSidebar
             return null;
         }
 
+        // Reading declarative route metadata must not build a legacy sidebar.
+        $defaults = $refClass->getDefaultProperties();
+        if (! empty($defaults['sidebar_data'])) {
+            return isset($defaults[$property]) ? $defaults[$property] : null;
+        }
+
         // Get the property and set it to accessible
         $property = $refClass->getProperty($property);
-        $property->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $property->setAccessible(true);
+        }
 
         // Get the value of the property
         return $property->getValue(new $class());

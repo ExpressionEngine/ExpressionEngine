@@ -928,11 +928,18 @@ class Member_memberlist extends Member
         return $return;
     }
 
-    /** ------------------------------------------
-    /**  Perform a Search
-    /** ------------------------------------------*/
+    /**
+     * Perform a member search submission.
+     *
+     * @return mixed
+     */
     public function do_member_search()
     {
+        // ACTION searches must come from secure forms before return URLs are honored.
+        if (REQ === 'ACTION' && ! ee('Request')->isPost()) {
+            return ee()->output->show_user_error('general', array(lang('not_authorized')));
+        }
+
         // Handle our protected data if any. This contains our extra params.
         $protected = ee()->functions->handle_protected();
 

@@ -12,9 +12,7 @@ namespace ExpressionEngine\Service\Addon\Controllers\Mcp;
 
 use ExpressionEngine\Service\Addon\Controllers\AbstractRoute as CoreAbstractRoute;
 use ExpressionEngine\Service\Addon\Exceptions\Controllers\Mcp\RouteException;
-use ExpressionEngine\Service\Sidebar\Header;
-use ExpressionEngine\Service\Sidebar\BasicItem;
-use ExpressionEngine\Service\Sidebar\BasicList;
+use ExpressionEngine\Service\Sidebar\Sidebar;
 
 abstract class AbstractRoute extends CoreAbstractRoute
 {
@@ -67,12 +65,22 @@ abstract class AbstractRoute extends CoreAbstractRoute
     protected $sidebar_priority = 0;
 
     /**
-     * @var Sidebar
+     * @var AbstractSidebar|Sidebar|null
      */
     protected $sidebar;
 
+    /** @var array Legacy route sidebar declarations. */
+    protected $sidebar_data = [];
+
+    /** @var string|false Path of the active legacy sidebar item. */
+    protected $active_sidebar = false;
+
     public function __construct()
     {
+        // A dispatcher-supplied add-on name becomes available in processSidebar().
+        if ($this->sidebar_data && ($this->base_url !== '' || $this->getAddonName() !== '')) {
+            $this->generateSidebar();
+        }
     }
 
     /**
@@ -108,21 +116,38 @@ abstract class AbstractRoute extends CoreAbstractRoute
     }
 
     /**
-     * @param string $body HTML body or name of view
+     * Set the body from literal content or an existing add-on view.
+     *
+     * @param string $view HTML body or name of view
      * @param array $variables
      * @return $this
      */
-    public function setBody($body, array $variables = [])
+    public function setBody($view, array $variables = [])
     {
-        // If $variables were passed, then we can assume they are setting a view
-        if (!empty($variables)) {
-            return $this->setView($body, $variables);
+        if (! empty($variables) || $this->hasAddonView($view)) {
+            return $this->setView($view, $variables);
         }
 
-        // If it wasnt a view, we just assume it's the html body
-        $this->body = $body;
+        $this->body = $view;
 
         return $this;
+    }
+
+    /**
+     * Check whether a literal body names a view relative to this add-on.
+     *
+     * @param string $name The body supplied without view variables.
+     * @return bool
+     */
+    private function hasAddonView($name)
+    {
+        if (! is_string($name) || strpbrk($name, "<>:\\\0\r\n") !== false
+            || array_intersect(explode('/', $name), ['', '.', '..'])) {
+            return false;
+        }
+
+        return ee('App')->has($this->addon_name)
+            && ee('View')->make($this->addon_name . ':' . $name)->findFile() !== null;
     }
 
     /**
@@ -187,6 +212,14 @@ abstract class AbstractRoute extends CoreAbstractRoute
 
     public function processSidebar()
     {
+        if ($this->sidebar_data) {
+            if ($this->sidebar === null) {
+                $this->generateSidebar();
+            }
+
+            return $this;
+        }
+
         $sidebarClass = $this->getRouteNamespace() . '\ControlPanel\Sidebar';
 
         // Check to see if the sidebar class exists. If not, return this
@@ -198,14 +231,7 @@ abstract class AbstractRoute extends CoreAbstractRoute
         $this->sidebar = new $sidebarClass($this->getAddonName(), $this->getRouteNamespace());
         $this->sidebar->process();
 
-        // If there are no current sidebar items set, this will set one
-        // When using automatic, we should already have a current sidebar item
         $this->autoSetCurrentSidebar();
-
-        // If we found one, set it to active
-        if (!empty($this->currentSidebarItem)) {
-            $this->currentSidebarItem->isActive();
-        }
 
         return $this;
     }
@@ -240,31 +266,59 @@ abstract class AbstractRoute extends CoreAbstractRoute
 
     public function autoSetCurrentSidebar()
     {
-        // If the current sidebar item is set, lets just return
-        if (!empty($this->currentSidebarItem)) {
-            return;
+        $sidebar = $this->getSidebar();
+        if ($this->currentSidebarItem === null && $sidebar !== null) {
+            $this->currentSidebarItem = $sidebar->getItemByUrl($this->url($this->route_path));
         }
-
-        // This is something that is set when using the auto-sidebar generation
-        if (isset($this->sidebar->routes[$this->route_path])) {
-            $this->currentSidebarItem = $this->sidebar->routes[$this->route_path];
-        }
-
-        // If the item was added manually, we need to get it from the sidebar object
-        $this->currentSidebarItem = $this->sidebar->getSidebar()->getItemByUrl($this->url($this->route_path));
 
         if (!is_null($this->currentSidebarItem)) {
             $this->currentSidebarItem->isActive();
         }
     }
 
+    /**
+     * Build the headers, links and active selection declared by an EE6 route.
+     *
+     * @return void
+     * @throws RouteException When a list item needs an unspecified route path.
+     */
+    protected function generateSidebar()
+    {
+        $this->sidebar = ee('CP/Sidebar')->make();
+        $this->currentSidebarItem = null;
+        foreach ($this->sidebar_data as $title => $section) {
+            $url = $section['path'] !== '' ? $this->url($section['path']) : null;
+            $header = $this->sidebar->addHeader(lang($title), $url);
+            if (! isset($section['list']) || ! is_array($section['list'])) {
+                continue;
+            }
+
+            $list = $header->addBasicList();
+            foreach ($section['list'] as $label => $path) {
+                $item = $list->addItem(lang($label), $this->url($path));
+                if ($this->currentSidebarItem === null && ($this->active_sidebar == $path || $this->getRoutePath() == $path)) {
+                    $this->currentSidebarItem = $item;
+                    $item->isActive();
+                }
+            }
+        }
+    }
+
     public function getSidebarItems()
     {
-        return $this->sidebar->routes;
+        if (isset($this->sidebar->routes)) {
+            return $this->sidebar->routes;
+        }
+
+        return $this->sidebar instanceof Sidebar ? $this->sidebar->getItems() : [];
     }
 
     public function getSidebar()
     {
+        if ($this->sidebar === null || $this->sidebar instanceof Sidebar) {
+            return $this->sidebar;
+        }
+
         return $this->sidebar->getSidebar();
     }
 

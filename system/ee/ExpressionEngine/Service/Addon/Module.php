@@ -78,30 +78,20 @@ class Module extends Controller
      * @return string
      * @throws ControllerException
      */
-    protected function buildObject($method, $action = false, $useModuleFolder = true)
+    protected function buildObject($method, $action = false)
     {
-        $object = '\\' . $this->getRouteNamespace();
+        $namespace = '\\' . $this->getRouteNamespace();
+        $route = ($action ? '\\Actions\\' : '\\Tags\\') . Str::studly($method);
+        $legacy = $namespace . '\\Module' . $route;
 
-        // If we're using the old module folder method
-        if ($useModuleFolder) {
-            $object .= '\\Module';
+        if (class_exists($legacy)) {
+            return $legacy;
         }
 
-        if ($action) {
-            $object .= '\\Actions\\';
-        } else {
-            $object .= '\\Tags\\';
+        $object = $namespace . $route;
+        if ($action && ! class_exists($object) && isset(ee()->TMPL)) {
+            return $this->buildObject($method, false);
         }
-        $object .= Str::studly($method);
-
-        // If we cant find the old location in the modules fodler, try the new location
-        // without the modules folder. This is done in this order to the error message shows the new way
-        if (! class_exists($object) && $useModuleFolder) {
-            return $this->buildObject($method, $action, false);
-        } elseif (! class_exists($object) && isset(ee()->TMPL)) {
-            return $this->buildObject($method, false, $useModuleFolder);
-        }
-
 
         return $object;
     }

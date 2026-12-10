@@ -54,11 +54,12 @@ class NavigationListItem extends ListItem
      *   URL for the item.
      * @return self This returns a reference to itself
      */
-    public function withAddLink($url, $attrs = '')
+    public function withAddLink($url)
     {
         $this->addlink = $url;
 
-        $this->addlinkAttibutes = $attrs;
+        // EE7-style callers may supply link attributes as a second argument.
+        $this->addlinkAttibutes = func_num_args() > 1 ? func_get_arg(1) : '';
 
         return $this;
     }

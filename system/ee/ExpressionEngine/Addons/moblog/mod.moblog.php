@@ -219,18 +219,10 @@ class Moblog
             return false;
         }
 
-        // Set the socket to non-blocking mode
-        stream_set_blocking($this->fp, false);
-
-        // Set a timeout for the socket
-        stream_set_timeout($this->fp, 10); // 5 seconds timeout
-
-        // Attempt to read from the socket
+        // POP3 replies are line-oriented and may arrive after the connection opens.
+        stream_set_timeout($this->fp, 10);
         $response = fgets($this->fp, 1024);
-
-        // Check if the response is from a POP3 server
-        if ($response === false || substr($response, 0, 3) !== '+OK') {
-            // Handle the case where the response is not from a POP3 server
+        if ($response === false || strncasecmp($response, '+OK', 3) !== 0) {
             $this->message_array[] = 'invalid_server_response';
             @fclose($this->fp);
 
@@ -698,20 +690,7 @@ class Moblog
                                             preg_match("/\<field\>(.*)\<\/field\>/s", $this->body, $matches))) {
                 $matches[1] = trim($matches[1]);
 
-                ee()->db->select('field_id');
-                ee()->db->from('channel_fields');
-                ee()->db->where('(channel_fields.field_name = "' . $matches[1] . '" OR ' . ee()->db->dbprefix('channel_fields') . '.field_label = "' . $matches[1] . '")', null, false);
-
-                /* -------------------------------------
-                /*  Hidden Configuration Variable
-                /*  - moblog_allow_nontextareas => Removes the textarea only restriction
-                /*	for custom fields in the moblog module (y/n)
-                /* -------------------------------------*/
-                if (ee()->config->item('moblog_allow_nontextareas') != 'y') {
-                    ee()->db->where('channel_fields.field_type', 'textarea');
-                }
-
-                $results = ee()->db->get();
+                $results = $this->getFieldByNameOrLabel($matches[1], 'field_id');
 
                 if ($results->num_rows() > 0) {
                     $this->moblog_array['moblog_field_id'] = trim($results->row('field_id'));
@@ -1044,6 +1023,45 @@ class Moblog
     }
 
     /**
+     * Look up a Moblog target field by name or label using bound values.
+     *
+     * @param string $field_name Channel field name or label.
+     * @param string $select Columns to select from the matching fields.
+     * @param int|string|null $group_id Optional field group ID.
+     * @return CI_DB_result|false
+     */
+    private function getFieldByNameOrLabel($field_name, $select = 'field_id', $group_id = null)
+    {
+        $where = array();
+        $binds = array();
+
+        if ($group_id !== null) {
+            $where[] = 'group_id = ?';
+            $binds[] = $group_id;
+        }
+
+        $where[] = '(field_name = ? OR field_label = ?)';
+        $binds[] = $field_name;
+        $binds[] = $field_name;
+
+        /* -------------------------------------
+        /*  Hidden Configuration Variable
+        /*  - moblog_allow_nontextareas => Removes the textarea only restriction
+        /*	for custom fields in the moblog module (y/n)
+        /* -------------------------------------*/
+        if (ee()->config->item('moblog_allow_nontextareas') != 'y') {
+            $where[] = 'field_type = ?';
+            $binds[] = 'textarea';
+        }
+
+        $sql = 'SELECT ' . $select .
+            ' FROM ' . ee()->db->dbprefix('channel_fields') .
+            ' WHERE ' . implode(' AND ', $where);
+
+        return ee()->db->query($sql, $binds);
+    }
+
+    /**
      * 	parse_field
      *
      *	@param mixed - params
@@ -1068,17 +1086,7 @@ class Moblog
             $format = ($results->num_rows() > 0) ? $results->row('field_fmt') : 'none';
         } else {
             if ($params['name'] != '' && $params['format'] == '') {
-                $xsql = (ee()->config->item('moblog_allow_nontextareas') == 'y') ? "" : " AND exp_channel_fields.field_type = 'textarea' ";
-
-                ee()->db->select('field_id, field_fmt');
-                ee()->db->where('group_id', $field_id);
-                ee()->db->where('(field_name = "' . $params['name'] . '" OR field_label = "' . $params['name'] . '")', null, false);
-
-                if (ee()->config->item('moblog_allow_nontextareas') != 'y') {
-                    ee()->db->where('field_type', 'textarea');
-                }
-
-                $results = ee()->db->get('channel_fields');
+                $results = $this->getFieldByNameOrLabel($params['name'], 'field_id, field_fmt', $field_id);
 
                 $field_id = ($results->num_rows() > 0) ? $results->row('field_id') : $this->moblog_array['moblog_field_id'];
                 $format = ($results->num_rows() > 0) ? $results->row('field_fmt') : 'none';
@@ -1095,16 +1103,7 @@ class Moblog
                 $field_id = $this->moblog_array['moblog_field_id'];
                 $format = $params['format'];
             } elseif ($params['name'] != '' && $params['format'] != '') {
-                $xsql = (ee()->config->item('moblog_allow_nontextareas') == 'y') ? "" : " AND exp_channel_fields.field_type = 'textarea' ";
-
-                ee()->db->select('field_id');
-                ee()->db->where('(field_name = "' . $params['name'] . '" OR field_label = "' . $params['name'] . '")');
-
-                if (ee()->config->item('moblog_allow_nontextareas') != 'y') {
-                    ee()->db->where('field_type', 'textarea');
-                }
-
-                $results = ee()->db->get('channel_fields');
+                $results = $this->getFieldByNameOrLabel($params['name'], 'field_id');
 
                 $field_id = ($results->num_rows() > 0) ? $results->row('field_id') : $this->moblog_array['moblog_field_id'];
                 $format = $params['format'];

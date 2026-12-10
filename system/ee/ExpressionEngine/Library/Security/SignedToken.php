@@ -54,11 +54,11 @@ class SignedToken
     public function __construct($key, array $options = [])
     {
         $this->key = $key;
-        $this->purpose = $options['purpose'] ?? null;
-        $this->ttl = $options['ttl'] ?? 600;
-        $this->algo = $options['algo'] ?? 'sha256';
-        $this->clock_skew = $options['clock_skew'] ?? 30;
-        $this->signer = $options['signer'] ?? null;
+        $this->purpose = isset($options['purpose']) ? $options['purpose'] : null;
+        $this->ttl = isset($options['ttl']) ? $options['ttl'] : 600;
+        $this->algo = isset($options['algo']) ? $options['algo'] : 'sha256';
+        $this->clock_skew = isset($options['clock_skew']) ? $options['clock_skew'] : 30;
+        $this->signer = isset($options['signer']) ? $options['signer'] : null;
     }
 
     /**
@@ -71,8 +71,8 @@ class SignedToken
      */
     public function issue(array $claims, $ttl = null, $issued_at = null)
     {
-        $now = $issued_at ?? $this->now();
-        $ttl = $ttl ?? $this->ttl;
+        $now = $issued_at !== null ? $issued_at : $this->now();
+        $ttl = $ttl !== null ? $ttl : $this->ttl;
 
         $claims['iat'] = $now;
         $claims['exp'] = $now + $ttl;
@@ -119,17 +119,17 @@ class SignedToken
             return null;
         }
 
-        if (!empty($this->purpose) && ($claims['purpose'] ?? null) !== $this->purpose) {
+        if (!empty($this->purpose) && (!isset($claims['purpose']) || $claims['purpose'] !== $this->purpose)) {
             return null;
         }
 
         $now = $this->now();
-        $exp = (int) ($claims['exp'] ?? 0);
+        $exp = isset($claims['exp']) ? (int) $claims['exp'] : 0;
         if ($exp && ($exp + $this->clock_skew) < $now) {
             return null;
         }
 
-        $iat = (int) ($claims['iat'] ?? 0);
+        $iat = isset($claims['iat']) ? (int) $claims['iat'] : 0;
         if ($iat && ($iat - $this->clock_skew) > $now) {
             return null;
         }

@@ -55,7 +55,7 @@ class Api_channel_fields extends Api
             $this->field_types[$settings['field_type']] = $this->include_handler($settings['field_type']);
         }
 
-        $this->settings[$field_id] = $settings;
+        $this->settings[isset($field_id) ? $field_id : ''] = $settings;
     }
 
     /**
@@ -65,6 +65,8 @@ class Api_channel_fields extends Api
      */
     public function get_settings($field_id)
     {
+        $field_id = isset($field_id) ? $field_id : '';
+
         return isset($this->settings[$field_id]) ? $this->settings[$field_id] : array();
     }
 
@@ -282,17 +284,21 @@ class Api_channel_fields extends Api
         // is a field_id. We can do a lookup based on some of the
         // other data we have.
 
-        if (isset($this->custom_fields[$field_type])) {
+        $field_key = isset($field_type) ? $field_type : '';
+
+        if (isset($this->custom_fields[$field_key])) {
             $frontend = true;
             $field_id = $field_type;
-            $field_type = $this->custom_fields[$field_type];
-        } elseif (isset($this->settings[$field_type])) {
+            $field_type = $this->custom_fields[$field_key];
+        } elseif (isset($this->settings[$field_key])) {
             $field_id = $field_type;
-            $field_type = $this->settings[$field_id]['field_type'];
+            $field_type = $this->settings[$field_key]['field_type'];
         }
 
         // Now that we know that we're definitely working
         // with a field_type name. Look for it.
+        $field_type = isset($field_type) ? $field_type : '';
+
         if (! isset($this->field_types[$field_type]) or
             $this->field_types[$field_type] === false) {
             return false;
