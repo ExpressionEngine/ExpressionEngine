@@ -610,6 +610,7 @@ class Login extends CP_Controller
     public function update_un_pw()
     {
         $this->lang->loadfile('member');
+        $this->lang->loadfile('myaccount');
 
         $missing = false;
         $updated = false;
