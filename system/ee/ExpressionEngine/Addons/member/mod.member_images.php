@@ -342,7 +342,9 @@ class Member_images extends Member
     {
         if (ee()->input->get_post('avatar') === false or
             ee()->input->get_post('folder') === false) {
-            return ee()->functions->redirect(ee()->input->get_post('referrer'));
+            return ee()->functions->redirect(
+                $this->_get_referrer_redirect(ee()->input->get_post('referrer'))
+            );
         }
 
         $folder = ee()->security->sanitize_filename(ee()->input->get_post('folder'));
@@ -385,6 +387,57 @@ class Member_images extends Member
                 'lang:message' => lang('avatar_updated')
             )
         );
+    }
+
+    /**
+     * Resolve redirect target for member image actions.
+     *
+     * Allows internal paths and same-origin absolute URLs only.
+     * Falls back to edit_avatar when input is missing or invalid.
+     *
+     * @param string|null $referrer
+     * @return string
+     */
+    private function _get_referrer_redirect($referrer = null)
+    {
+        $fallback = $this->_member_path('edit_avatar');
+
+        if (! is_string($referrer)) {
+            return $fallback;
+        }
+
+        $referrer = trim($referrer);
+        if ($referrer === '' || strpos($referrer, '//') === 0 || strpos($referrer, '\\') !== false
+            || preg_match('/[\x00-\x1f\x7f]/', $referrer)) {
+            return $fallback;
+        }
+
+        $target = parse_url($referrer);
+        if ($target === false || isset($target['user']) || isset($target['pass'])) {
+            return $fallback;
+        }
+
+        if (! isset($target['scheme']) && ! isset($target['host'])) {
+            return ee()->functions->create_url(ltrim($referrer, '/'));
+        }
+
+        $site_url = ee()->config->item('site_url');
+        $site = parse_url($site_url ?: ee()->functions->create_url(''));
+        if (! isset($target['scheme'], $target['host'], $site['scheme'], $site['host'])
+            || ! in_array(strtolower($target['scheme']), array('https', 'http'), true)
+            || strcasecmp($target['scheme'], $site['scheme']) !== 0
+            || strcasecmp($target['host'], $site['host']) !== 0) {
+            return $fallback;
+        }
+
+        $default_port = strtolower($site['scheme']) === 'https' ? 443 : 80;
+        $site_port = isset($site['port']) ? $site['port'] : $default_port;
+        $target_port = isset($target['port']) ? $target['port'] : $default_port;
+        if ($site_port !== $target_port) {
+            return $fallback;
+        }
+
+        return $referrer;
     }
 
     /**

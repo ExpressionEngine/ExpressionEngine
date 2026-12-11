@@ -25,7 +25,7 @@ class Module extends Controller
      */
     protected function isActRequest($method)
     {
-        return substr($method, -6) == 'action' && ee()->input->get_post('ACT');
+        return (REQ == 'ACTION') && (ee('LivePreview')->hasEntryData() === false);
     }
 
     /**
@@ -35,6 +35,7 @@ class Module extends Controller
     protected function routeAction($method)
     {
         $object = $this->buildObject($method, true);
+
         return $this->route($object);
     }
 
@@ -46,6 +47,7 @@ class Module extends Controller
     protected function routeTag($method)
     {
         $object = $this->buildObject($method);
+
         return $this->route($object);
     }
 
@@ -57,7 +59,6 @@ class Module extends Controller
     protected function route($object)
     {
         if (class_exists($object)) {
-
             $controller = new $object();
             if ($controller instanceof ActionRoute) {
                 return $controller->process();
@@ -79,14 +80,18 @@ class Module extends Controller
      */
     protected function buildObject($method, $action = false)
     {
-        $object = '\\' . $this->getRouteNamespace() . '\\Module\\';
-        if ($action) {
-            $object .= 'Actions\\';
-        } else {
-            $object .= 'Tags\\';
+        $namespace = '\\' . $this->getRouteNamespace();
+        $route = ($action ? '\\Actions\\' : '\\Tags\\') . Str::studly($method);
+        $legacy = $namespace . '\\Module' . $route;
+
+        if (class_exists($legacy)) {
+            return $legacy;
         }
 
-        $object .= Str::studly($method);
+        $object = $namespace . $route;
+        if ($action && ! class_exists($object) && isset(ee()->TMPL)) {
+            return $this->buildObject($method, false);
+        }
 
         return $object;
     }

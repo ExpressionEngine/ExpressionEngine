@@ -347,24 +347,28 @@ class Upload
             )
         );
 
-        if ($upload_options == 'rename') {
-            $new_name = ee()->input->post('rename_custom');
+        if ($upload_options == 'rename' || $upload_options == 'replace') {
+            $new_name = ($upload_options == 'rename') ? ee()->input->post('rename_custom') : $original_name;
+            $stored_extension = $this->getConflictExtension($file->file_name);
+            $new_extension = $this->getConflictExtension($new_name);
 
-            if (empty($new_name)) {
+            if ($stored_extension === null || $this->getConflictExtension($original_name) !== $stored_extension
+                || $new_extension === null || ($stored_extension === '' && $new_extension !== '')
+            ) {
+                $error = ($upload_options == 'rename' && empty($new_name)) ? 'no_filename' : 'invalid_filename';
                 ee('CP/Alert')->makeInline('shared-form')
                     ->asIssue()
                     ->withTitle(lang('file_conflict'))
-                    ->addToBody(lang('no_filename'))
+                    ->addToBody(lang($error))
                     ->now();
 
                 return $result;
             }
+        }
 
-            $original_extension = substr($original_name, strrpos($original_name, '.'));
-            $new_extension = substr($new_name, strrpos($new_name, '.'));
-
-            if ($new_extension != $original_extension) {
-                $new_name .= $original_extension;
+        if ($upload_options == 'rename') {
+            if ($new_extension !== $stored_extension) {
+                $new_name .= '.' . $stored_extension;
             }
 
             if ($file->UploadDestination->getFilesystem()->exists($new_name)) {
@@ -462,6 +466,25 @@ class Upload
         return $result;
     }
 
+    /**
+     * Get the final extension, including the empty extension on files such as README_1.
+     *
+     * @param string $name The stored or submitted conflict filename.
+     * @return string|null The extension, or null when the filename is empty or ambiguous.
+     */
+    private function getConflictExtension($name)
+    {
+        if (! is_string($name) || rtrim($name, '. ') === '') {
+            return null;
+        }
+
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+
+        // A duplicate extensionless upload can acquire a trailing dot. Disallow
+        // names whose type would change when the filesystem drops trailing dots or spaces.
+        return $extension === pathinfo(rtrim($name, '. '), PATHINFO_EXTENSION) ? $extension : null;
+    }
+
     public function validateFile(FileModel $file)
     {
         if (empty($_POST)) {
@@ -470,7 +493,11 @@ class Upload
 
         $action = ($file->isNew()) ? 'upload_filedata' : 'edit_file_metadata';
 
-        $file->set($_POST);
+        $file->set(array_intersect_key($_POST, array_flip([
+            'title', 'description', 'credit', 'location', 'categories',
+            'crop_width', 'crop_height', 'crop_x', 'crop_y',
+            'rotate', 'resize_width', 'resize_height'
+        ])));
 
         if (!empty(ee()->input->post('title'))) {
             $file->title = ee()->input->post('title');

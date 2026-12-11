@@ -15,6 +15,18 @@ use ExpressionEngine\Cli\Help;
 use ExpressionEngine\Cli\Status;
 use ExpressionEngine\Cli\Context\OptionFactory;
 
+/**
+ * Commands may declare their own typed metadata or supply it at runtime.
+ *
+ * @property string $name
+ * @property string $signature
+ * @property string $usage
+ * @property array $commandOptions
+ * @property string $summary
+ * @property string $description
+ * @property object $options
+ */
+#[\AllowDynamicProperties]
 class Cli
 {
     /**

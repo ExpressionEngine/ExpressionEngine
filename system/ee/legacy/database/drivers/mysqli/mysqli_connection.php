@@ -196,6 +196,42 @@ class CI_DB_mysqli_connection
     }
 
     /**
+     * List index metadata for a table on this connection.
+     *
+     * @param string $table Table name, with or without this connection's prefix.
+     * @return array Index rows with lowercase column names.
+     * @throws \Exception When the database query fails.
+     */
+    public function get_indexes($table = '')
+    {
+        $prefix = isset($this->config['dbprefix']) ? $this->config['dbprefix'] : '';
+        $name = ($prefix !== '' && strpos($table, $prefix) !== 0) ? $prefix . $table : $table;
+
+        if (! $this->isOpen()) {
+            $this->open();
+        }
+
+        $tables = $this->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array($name, $tables, true)) {
+            $identifier = str_replace('`', '``', $name);
+            $rows = $this->query("SHOW INDEX FROM `{$identifier}`")->fetchAll(PDO::FETCH_ASSOC);
+            if ($rows) {
+                return array_map('array_change_key_case', $rows);
+            }
+
+            $message = "Unable to get indexes from '$name'.";
+        } else {
+            $message = "Table '$name' does not exist.";
+        }
+
+        ee()->load->library('logger');
+        ee()->load->helper('array');
+        ee()->logger->updater(__METHOD__ . ' failed. ' . $message, true);
+
+        return [];
+    }
+
+    /**
      * Set emulate prepares to false for SELECT statements so as not to clash
      * with ATTR_STRINGIFY_FETCHES, but keep it on for all other queries since
      * some cannot run with it off.

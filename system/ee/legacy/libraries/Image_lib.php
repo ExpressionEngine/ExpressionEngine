@@ -113,9 +113,13 @@ class EE_Image_lib
          * Convert array elements into class variables
          */
         if (count($props) > 0) {
-            $intProps = ['width', 'height', 'quality', 'orig_width', 'orig_height'];
+            $intProps = [
+                'width', 'height', 'orig_width', 'orig_height', 'x_axis', 'y_axis',
+                'wm_opacity', 'wm_x_transp', 'wm_y_transp', 'wm_font_size', 'wm_padding',
+                'wm_hor_offset', 'wm_vrt_offset', 'wm_shadow_distance'
+            ];
             foreach ($props as $key => $val) {
-                if(in_array($key, $intProps) && $val > 0) {
+                if ($val !== null && $val !== '' && in_array($key, $intProps, true)) {
                     $this->$key = (int) $val;
                 } else {
                     $this->$key = $val;
@@ -265,11 +269,8 @@ class EE_Image_lib
         }
 
         // Set the quality
-        $this->quality = trim(str_replace("%", "", $this->quality));
-
-        if ($this->quality === '' or $this->quality < 0 or ! is_numeric($this->quality)) {
-            $this->quality = 90;
-        }
+        $quality = is_scalar($this->quality) ? trim(str_replace('%', '', (string) $this->quality)) : '';
+        $this->quality = (is_numeric($quality) && $quality >= 0) ? (string) (int) $quality : 90;
 
         // Set the x/y coordinates
         $this->x_axis = ($this->x_axis == '' or ! is_numeric($this->x_axis)) ? 0 : $this->x_axis;
@@ -488,8 +489,11 @@ class EE_Image_lib
         }
 
         //  Kill the file handles
-        imagedestroy($dst_img);
-        imagedestroy($src_img);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($dst_img);
+            imagedestroy($src_img);
+        }
+        unset($dst_img, $src_img);
 
         // Set the file to 777
         @chmod($this->full_dst_path, FILE_WRITE_MODE);
@@ -526,10 +530,10 @@ class EE_Image_lib
         }
 
         // Execute the command
-        $cmd = $this->library_path . " -quality " . $this->quality;
+        $cmd = $this->library_path . " -quality " . (int) $this->quality;
 
         if ($action == 'crop') {
-            $cmd .= " -crop " . $this->width . "x" . $this->height . "+" . $this->x_axis . "+" . $this->y_axis . " " . escapeshellarg($this->full_src_path) . " " . escapeshellarg($this->full_dst_path) . " 2>&1";
+            $cmd .= " -crop " . (int) $this->width . "x" . (int) $this->height . "+" . (int) $this->x_axis . "+" . (int) $this->y_axis . " " . escapeshellarg($this->full_src_path) . " " . escapeshellarg($this->full_dst_path) . " 2>&1";
         } elseif ($action == 'rotate') {
             switch ($this->rotation_angle) {
                 case 'hor': $angle = '-flop';
@@ -538,14 +542,14 @@ class EE_Image_lib
                 case 'vrt': $angle = '-flip';
 
                     break;
-                default: $angle = '-rotate ' . $this->rotation_angle;
+                default: $angle = '-rotate ' . (float) $this->rotation_angle;
 
                     break;
             }
 
             $cmd .= " " . $angle . " " . escapeshellarg($this->full_src_path) . " " . escapeshellarg($this->full_dst_path) . " 2>&1";
         } else {  // Resize
-            $cmd .= " -resize " . $this->width . "x" . $this->height . " " . escapeshellarg($this->full_src_path) . " " . escapeshellarg($this->full_dst_path) . " 2>&1";
+            $cmd .= " -resize " . (int) $this->width . "x" . (int) $this->height . " " . escapeshellarg($this->full_src_path) . " " . escapeshellarg($this->full_dst_path) . " 2>&1";
         }
 
         $retval = 1;
@@ -606,7 +610,7 @@ class EE_Image_lib
         }
 
         if ($action == 'crop') {
-            $cmd_inner = 'pnmcut -left ' . $this->x_axis . ' -top ' . $this->y_axis . ' -width ' . $this->width . ' -height ' . $this->height;
+            $cmd_inner = 'pnmcut -left ' . (int) $this->x_axis . ' -top ' . (int) $this->y_axis . ' -width ' . (int) $this->width . ' -height ' . (int) $this->height;
         } elseif ($action == 'rotate') {
             switch ($this->rotation_angle) {
                 case 90:	$angle = 'r270';
@@ -628,7 +632,7 @@ class EE_Image_lib
 
             $cmd_inner = 'pnmflip -' . $angle . ' ';
         } else { // Resize
-            $cmd_inner = 'pnmscale -xysize ' . $this->width . ' ' . $this->height;
+            $cmd_inner = 'pnmscale -xysize ' . (int) $this->width . ' ' . (int) $this->height;
         }
 
         $cmd = $this->library_path . $cmd_in . ' ' . escapeshellarg($this->full_src_path) . ' | ' . $cmd_inner . ' | ' . $cmd_out . ' > ' . escapeshellarg($this->dest_folder . 'netpbm.tmp');
@@ -713,8 +717,11 @@ class EE_Image_lib
         }
 
         //  Kill the file handles
-        imagedestroy($dst_img);
-        imagedestroy($src_img);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($dst_img);
+            imagedestroy($src_img);
+        }
+        unset($dst_img, $src_img);
 
         // Set the file to 777
 
@@ -771,7 +778,10 @@ class EE_Image_lib
         }
 
         //  Kill the file handles
-        imagedestroy($new_img);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($new_img);
+        }
+        unset($new_img);
 
         // Set the file to 777
         @chmod($this->full_dst_path, FILE_WRITE_MODE);
@@ -958,8 +968,11 @@ class EE_Image_lib
             }
         }
 
-        imagedestroy($src_img);
-        imagedestroy($wm_img);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($src_img);
+            imagedestroy($wm_img);
+        }
+        unset($src_img, $wm_img);
 
         return true;
     }
@@ -1109,7 +1122,10 @@ class EE_Image_lib
             $this->image_save_gd($src_img);
         }
 
-        imagedestroy($src_img);
+        if (PHP_VERSION_ID < 80000) {
+            imagedestroy($src_img);
+        }
+        unset($src_img);
 
         return true;
     }
