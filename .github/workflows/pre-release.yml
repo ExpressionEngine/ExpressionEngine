@@ -57,7 +57,7 @@ jobs:
           APP_REPO_PATH: ${{ github.workspace }}
           PRO_REPO_PATH: ${{ github.workspace }}/__pro
         run: |
-          gulp app --local --nogit --head --skip-lint --jira-collector --version=${{ steps.build_json.outputs.BUILD_VERSION }}
+          ./node_modules/.bin/gulp app --local --nogit --head --skip-lint --jira-collector --version=${{ steps.build_json.outputs.BUILD_VERSION }}
 
       - name: Archive Build files
         uses: actions/upload-artifact@v4
@@ -129,7 +129,7 @@ jobs:
           fail-fast: false
           matrix:
               php: [8.0]
-              os: [ubuntu-latest]
+              os: [ubuntu-24.04]
 
       name: One-click updater, PHP${{ matrix.php }} - ${{ matrix.os }}
 
@@ -142,14 +142,17 @@ jobs:
                 path: __repo
 
             - name: Download EE 6
+              env:
+                STAGING_UPDATE_URL: ${{ secrets.STAGING_UPDATE_URL }}
               run: |
                   wget -q https://github.com/ExpressionEngine/ExpressionEngine/releases/download/6.1.5/ExpressionEngine6.1.5.zip
                   unzip -q ExpressionEngine6.1.5.zip
                   mv ./__repo/tests ./
                   mv ./__repo/build-tools ./
                   sudo apt-get install -yq rpl
-                  rpl -v https://update.expressionengine.com ${{ secrets.STAGING_UPDATE_URL }} system/ee/ExpressionEngine/Service/Updater/Runner.php
-                  rpl -v https://update.expressionengine.com ${{ secrets.STAGING_UPDATE_URL }} system/ee/legacy/libraries/El_pings.php
+                  staging_url=$(php -r 'var_export($argv[1]);' "${STAGING_UPDATE_URL:?}")
+                  rpl -qF "'https://update.expressionengine.com'" "$staging_url" \
+                    system/ee/ExpressionEngine/Service/Updater/Runner.php system/ee/legacy/libraries/El_pings.php
 
             - name: List the files
               run: |

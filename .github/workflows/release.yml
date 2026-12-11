@@ -19,6 +19,11 @@ jobs:
           repository: EllisLab/ExpressionEngine-Pro
           token: ${{ secrets.ORG_ACCESS_TOKEN }}
           path: __pro
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
       - name: Setup node
         uses: actions/setup-node@v4
         with:
@@ -39,7 +44,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           APP_REPO_PATH: ${{ github.workspace }}
           PRO_REPO_PATH: ${{ github.workspace }}/__pro
-        run: gulp app --local --head --skip-lint --version=${{ steps.tagName.outputs.tag }}
+        run: ./node_modules/.bin/gulp app --local --head --skip-lint --version=${{ steps.tagName.outputs.tag }}
       - name: Archive Build files
         uses: actions/upload-artifact@v4
         with:

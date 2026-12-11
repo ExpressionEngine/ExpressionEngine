@@ -44,6 +44,12 @@ jobs:
               token: ${{ secrets.ORG_ACCESS_TOKEN }}
               path: __pro
 
+          - name: Setup PHP
+            uses: shivammathur/setup-php@v2
+            with:
+              php-version: '8.2'
+              coverage: none
+
           - name: Setup node
             uses: actions/setup-node@v4
             with:
@@ -67,7 +73,7 @@ jobs:
               RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
               APP_REPO_PATH: ${{ github.workspace }}
               PRO_REPO_PATH: ${{ github.workspace }}/__pro
-            run: gulp build-app --local --nogit --head --skip-lint --version=${{ steps.build_json.outputs.BUILD_VERSION }}
+            run: ./node_modules/.bin/gulp build-app --local --nogit --head --skip-lint --version=${{ steps.build_json.outputs.BUILD_VERSION }}
 
           - name: Rename build directory
             working-directory: build-tools/builds
@@ -96,44 +102,44 @@ jobs:
             fail-fast: false
             matrix:
                 php: [7.4, 8.0]
-                os: [ubuntu-20.04]
+                os: [ubuntu-24.04]
                 containers: [0, 1, 2, 3, 4 , 5]
                 include:
                   - php: 8.1
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 0
                   - php: 8.1
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 1
                   - php: 8.1
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 2
                   - php: 8.1
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 3
                   - php: 8.1
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 4
                   - php: 8.1
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 5
                   - php: 8.2
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 0
                   - php: 8.2
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 1
                   - php: 8.2
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 2
                   - php: 8.2
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 3
                   - php: 8.2
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 4
                   - php: 8.2
-                    os: ubuntu-latest
+                    os: ubuntu-24.04
                     containers: 5
 
         name: Cypress Tests, PHP${{ matrix.php }} - ${{ matrix.os }} ${{ matrix.containers }}
@@ -210,7 +216,7 @@ jobs:
 
             - name: Start SMTP Server
               run: |
-                npm install -g maildev
+                npm install -g maildev@2.x
                 maildev &
 
             # - name: Get Cypress Specs
