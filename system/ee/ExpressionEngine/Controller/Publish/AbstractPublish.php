@@ -12,6 +12,7 @@ namespace ExpressionEngine\Controller\Publish;
 
 use CP_Controller;
 use ExpressionEngine\Model\Channel\ChannelEntry;
+use ExpressionEngine\Service\LivePreview\PreviewOrigin;
 
 /**
  * Abstract Publish Controller
@@ -255,7 +256,7 @@ abstract class AbstractPublish extends CP_Controller
 
         $data = array();
         $authors = array();
-        $i = $entry->getAutosaves()->count();
+        $i = $entry->getAutosaves()->filter('channel_id', $entry->channel_id)->count();
 
         if (! $entry->isNew()) {
             $i++;
@@ -283,7 +284,8 @@ abstract class AbstractPublish extends CP_Controller
         }
 
         $currentAutosaveId = null;
-        foreach ($entry->getAutosaves()->sortBy('edit_date')->reverse() as $autosave) {
+        $autosaves = $entry->getAutosaves()->filter('channel_id', $entry->channel_id);
+        foreach ($autosaves->sortBy('edit_date')->reverse() as $autosave) {
             if (! isset($authors[$autosave->author_id]) && $autosave->Author) {
                 $authors[$autosave->author_id] = $autosave->Author->getMemberName();
             }
@@ -319,7 +321,7 @@ abstract class AbstractPublish extends CP_Controller
             $i--;
         }
 
-        if ($autosave_id && empty($currentAutosaveId)) {
+        if ($autosave_id && ! empty($data) && empty($currentAutosaveId)) {
             $data[0]['attrs'] = ['class' => 'selected'];
         }
 
@@ -627,29 +629,11 @@ abstract class AbstractPublish extends CP_Controller
     protected function createLivePreviewModal(ChannelEntry $entry)
     {
         if (($entry->livePreviewAllowed() && $entry->isLivePreviewable()) || ee()->input->get('return') != '') {
-            $lp_domain_mismatch = false;
-            if (isset($_SERVER['HTTP_HOST']) && !empty($_SERVER['HTTP_HOST'])) {
-                $lp_domain_mismatch = true;
-                $configuredUrls = ee('Model')->get('Config')
-                        ->filter('key', 'IN', ['base_url', 'site_url', 'cp_url'])
-                        ->all()
-                        ->pluck('parsed_value');
-                $extraDomains = ee('Config')->getFile()->get('allowed_preview_domains');
-                if (!empty($extraDomains)) {
-                    if (!is_array($extraDomains)) {
-                        $extraDomains = explode(',', $extraDomains);
-                    }
-                    $configuredUrls = array_merge($configuredUrls, $extraDomains);
-                }
-                foreach ($configuredUrls as $configuredUrl) {
-                    if (strpos($configuredUrl, $_SERVER['HTTP_HOST']) !== false) {
-                        $lp_domain_mismatch = false;
-                        break;
-                    }
-                }
+            $from_origin = null;
+            if (! empty($_SERVER['HTTP_HOST'])) {
+                $from_origin = PreviewOrigin::normalize((ee('Request')->isEncrypted() ? 'https://' : 'http://') . $_SERVER['HTTP_HOST']);
             }
-
-            if ($lp_domain_mismatch) {
+            if (! empty($_SERVER['HTTP_HOST']) && ! PreviewOrigin::isAllowed($from_origin)) {
                 $lp_setup_alert = ee('CP/Alert')->makeBanner('live-preview-setup')
                     ->asIssue()
                     ->canClose()
@@ -679,10 +663,7 @@ abstract class AbstractPublish extends CP_Controller
                     $preview_url .= AMP . 'return=' . rawurlencode(base64_encode($return));
                 }
 
-                $from_origin = null;
-                //cross-domain live previews are only possible if $_SERVER['HTTP_HOST'] is set
-                if (isset($_SERVER['HTTP_HOST']) && !empty($_SERVER['HTTP_HOST'])) {
-                    $from_origin = (ee('Request')->isEncrypted() ? 'https://' : 'http://') . strtolower($_SERVER['HTTP_HOST']);
+                if ($from_origin !== null) {
                     $preview_url .= AMP . 'from=' . rawurlencode(base64_encode($from_origin));
                 }
 

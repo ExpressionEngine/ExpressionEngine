@@ -319,16 +319,34 @@ class View
      */
     protected function getPath()
     {
-        $path = $this->provider->getPath() . '/View';
-        $old_path = $this->provider->getPath() . '/views';
+        $path = $this->findFile();
+        if ($path === null) {
+            throw new \Exception('View file not found: ' . htmlentities($this->path));
+        }
 
-        foreach (array($path, $old_path) as $path) {
-            if (file_exists($path . '/' . $this->path . '.php')) {
-                return $path . '/' . $this->path . '.php';
+        return $path;
+    }
+
+    /**
+     * Locate the PHP template in the provider's current or legacy view directory.
+     *
+     * @return string|null The template path, or null for a view without a file.
+     */
+    public function findFile()
+    {
+        if ($this->provider === null) {
+            return null;
+        }
+
+        $root = $this->provider->getPath();
+        foreach (['View', 'views'] as $directory) {
+            $file = $root . '/' . $directory . '/' . $this->path . '.php';
+            if (is_file($file)) {
+                return $file;
             }
         }
 
-        throw new \Exception('View file not found: ' . htmlentities($this->path));
+        return null;
     }
 }
 // EOF

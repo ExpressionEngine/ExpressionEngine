@@ -50,6 +50,13 @@ class eeSingletonMock
         $this->dbforge = new eeSingletonDBForgeMock();
         $this->input = new eeSingletonInputMock();
         $this->mock = $mock;
+
+        // Allow tests to replace services that have built-in default doubles.
+        foreach (array('load', 'config', 'session', 'logger', 'dbforge', 'input') as $property) {
+            if (isset(self::$mocks[$property])) {
+                $this->$property = self::$mocks[$property];
+            }
+        }
     }
 
     public function setMock($name, $return)
@@ -65,6 +72,10 @@ class eeSingletonMock
 
     public function __get($name)
     {
+        if ($this->mock === '' && array_key_exists($name, self::$mocks)) {
+            return self::$mocks[$name];
+        }
+
         if (array_key_exists($this->mock, self::$mocks) && !is_null(self::$mocks[$this->mock]->$name)) {
             return self::$mocks[$this->mock]->$name;
         }

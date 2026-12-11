@@ -8,6 +8,8 @@
  * @license   https://expressionengine.com/license Licensed under Apache License, Version 2.0
  */
 
+use ExpressionEngine\Service\LivePreview\PreviewOrigin;
+
 /**
  * Channel Module
  */
@@ -5185,30 +5187,8 @@ class Channel
         $return = ee()->input->get('return') ? base64_decode(rawurldecode(ee()->input->get('return'))) : null;
         $from_param = ee('Request')->get('from');
         $from_origin = !empty($from_param) ? base64_decode(rawurldecode($from_param)) : null;
-        $origin_header = $_SERVER['HTTP_ORIGIN'] ?? null;
-        $referer_header = $_SERVER['HTTP_REFERER'] ?? null;
-
-        $normalize_origin = function ($value) {
-            if (empty($value)) {
-                return null;
-            }
-            $value = trim($value);
-            if (strpos($value, '//') === 0) {
-                $value = (ee('Request')->isEncrypted() ? 'https:' : 'http:') . $value;
-            } elseif (!preg_match('#^https?://#i', $value)) {
-                $value = (ee('Request')->isEncrypted() ? 'https://' : 'http://') . $value;
-            }
-            $parts = parse_url($value);
-            if (!$parts || empty($parts['host'])) {
-                return null;
-            }
-            $scheme = !empty($parts['scheme']) ? strtolower($parts['scheme']) : (ee('Request')->isEncrypted() ? 'https' : 'http');
-            $host = strtolower($parts['host']);
-            if (!empty($parts['port'])) {
-                $host .= ':' . $parts['port'];
-            }
-            return $scheme . '://' . $host;
-        };
+        $origin_header = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : null;
+        $referer_header = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : null;
 
         $allowedOrigin = null;
         if (!empty($origin_header)) {
@@ -5222,66 +5202,14 @@ class Channel
         } else {
             $allowedOrigin = ee()->config->item('cp_url');
         }
-        $allowedOrigin = $normalize_origin($allowedOrigin);
-
-        $allAllowedOrigins = [];
-        $configuredUrls = ee('Model')->get('Config')
-                ->filter('key', 'IN', ['base_url', 'site_url', 'cp_url'])
-                ->all()
-                ->pluck('parsed_value');
-        $extraDomains = ee('Config')->getFile()->get('allowed_preview_domains');
-        if (!empty($extraDomains)) {
-            if (!is_array($extraDomains)) {
-                $extraDomains = explode(',', $extraDomains);
-            }
-            $configuredUrls = array_merge($configuredUrls, $extraDomains);
-        }
-
-        foreach ($configuredUrls as $configuredUrl) {
-            $configuredUrl = trim($configuredUrl);
-            if ($configuredUrl === '') {
-                continue;
-            }
-            $parsed_host = parse_url($configuredUrl, PHP_URL_HOST);
-            $parsed_port = parse_url($configuredUrl, PHP_URL_PORT);
-            $domain = $parsed_host ?: $configuredUrl;
-            $domain = strtolower(trim($domain));
-            if (strpos($domain, '/') !== false) {
-                $domain = substr($domain, 0, strpos($domain, '/'));
-            }
-            if (!empty($parsed_port) && strpos($domain, ':') === false) {
-                $domain .= ':' . $parsed_port;
-            }
-            if ($domain === '') {
-                continue;
-            }
-            $host = $domain;
-            $port = '';
-            if (strpos($domain, ':') !== false) {
-                $port = ':' . substr($domain, strpos($domain, ':') + 1);
-                $host = substr($domain, 0, strpos($domain, ':'));
-            }
-            $domains = [$domain];
-            if ($host === 'localhost' || $host === '127.0.0.1') {
-                $domains = [
-                    'localhost' . $port,
-                    '127.0.0.1' . $port
-                ];
-            }
-            foreach ($domains as $d) {
-                $allAllowedOrigins[] = 'https://' . $d;
-                $allAllowedOrigins[] = 'http://' . $d;
-            }
-        }
-        $allAllowedOrigins = array_unique($allAllowedOrigins);
-
-        $normalized_from = $normalize_origin($from_origin);
+        $allowedOrigin = PreviewOrigin::normalize($allowedOrigin);
+        $normalized_from = PreviewOrigin::normalize($from_origin);
         if (!empty($origin_header) && !empty($normalized_from) && $normalized_from !== $allowedOrigin) {
             ee()->lang->load('content');
             return ee()->output->show_user_error('off', lang('preview_domain_error_instructions'), lang('preview_cannot_display'));
         }
 
-        if (empty($allowedOrigin) || !in_array($allowedOrigin, $allAllowedOrigins, true)) {
+        if (! PreviewOrigin::isAllowed($allowedOrigin)) {
             ee()->lang->load('content');
             return ee()->output->show_user_error('off', lang('preview_domain_error_instructions'), lang('preview_cannot_display'));
         }
@@ -5307,28 +5235,39 @@ class Channel
             return ee()->output->show_user_error('general', lang('unauthorized_to_edit'));
         }
 
-        // Validate preview token
+        // Some servers strip Authorization before passing the request to PHP.
+        $token_headers = [
+            'HTTP_AUTHORIZATION' => true,
+            'REDIRECT_HTTP_AUTHORIZATION' => true,
+            'HTTP_EE_LIVE_PREVIEW_TOKEN' => false,
+            'REDIRECT_HTTP_EE_LIVE_PREVIEW_TOKEN' => false,
+        ];
         $request = ee('Request');
-        $auth_header = null;
-        if (is_object($request) && method_exists($request, 'header')) {
-            $auth_header = $request->header('Authorization');
-        }
-        if (empty($auth_header) && is_object($request) && method_exists($request, 'server')) {
-            $auth_header = $request->server('REDIRECT_HTTP_AUTHORIZATION');
-        }
-        if (empty($auth_header)) {
-            $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null);
+        $preview_token = null;
+        $header_received = false;
+        foreach ($token_headers as $header => $requires_bearer) {
+            $value = $request->server($header);
+            if ($value === null && isset($_SERVER[$header])) {
+                $value = $_SERVER[$header];
+            }
+            if (!is_string($value) || trim($value) === '') {
+                continue;
+            }
+
+            $header_received = true;
+            if (preg_match('/^\s*Bearer\s+(.+)$/i', $value, $matches)) {
+                $preview_token = trim($matches[1]);
+                break;
+            }
+            if (!$requires_bearer) {
+                $preview_token = trim($value);
+                break;
+            }
         }
 
-        // Display an error if the webserver is preventing access to the Authorization header
-        if (empty($auth_header)) {
+        if (!$header_received) {
             ee()->lang->load('cp');
             return ee()->output->show_user_error('general', lang('http_auth_header_missing'));
-        }
-
-        $preview_token = null;
-        if (preg_match('/^\s*Bearer\s+(.+)$/i', $auth_header, $matches)) {
-            $preview_token = trim($matches[1]);
         }
 
         $token_origin = $from_origin ?: ($origin_header ?: ($referer_header ?: $return));

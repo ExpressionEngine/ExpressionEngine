@@ -194,45 +194,41 @@ class CI_DB_mysqli_connection
     {
         return isset($this->connection);
     }
-    
+
     /**
-     * List Indexes
+     * List index metadata for a table on this connection.
      *
-     * Get all indexes from a given database table and return them as an associative array.
-     *
-     * @access  public
-     * @param   string  $table  Table name
-     * @return  array
+     * @param string $table Table name, with or without this connection's prefix.
+     * @return array Index rows with lowercase column names.
+     * @throws \Exception When the database query fails.
      */
     public function get_indexes($table = '')
     {
-        $indexes = [];
+        $prefix = isset($this->config['dbprefix']) ? $this->config['dbprefix'] : '';
+        $name = ($prefix !== '' && strpos($table, $prefix) !== 0) ? $prefix . $table : $table;
+
+        if (! $this->isOpen()) {
+            $this->open();
+        }
+
+        $tables = $this->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        if (in_array($name, $tables, true)) {
+            $identifier = str_replace('`', '``', $name);
+            $rows = $this->query("SHOW INDEX FROM `{$identifier}`")->fetchAll(PDO::FETCH_ASSOC);
+            if ($rows) {
+                return array_map('array_change_key_case', $rows);
+            }
+
+            $message = "Unable to get indexes from '$name'.";
+        } else {
+            $message = "Table '$name' does not exist.";
+        }
+
         ee()->load->library('logger');
         ee()->load->helper('array');
+        ee()->logger->updater(__METHOD__ . ' failed. ' . $message, true);
 
-        // Check to make sure table exists
-        if (! ee()->db->table_exists($table)) {
-            ee()->logger->updater(__METHOD__ . " failed. Table '" . ee()->db->dbprefix . "$table' does not exist.", true);
-            return $indexes;
-        }
-
-        // Get indexes
-        $query = ee()->db->query("SHOW INDEX FROM " . ee()->db->dbprefix . "$table");
-
-        if($query->num_rows() == 0) {
-            ee()->logger->updater(__METHOD__ . " failed. Unable to get indexes from '" . ee()->db->dbprefix . "$table'.", true);
-            return $indexes;
-        }
-
-        foreach ($query->result_array() as $row) {
-            $index = [];
-            foreach ($row as $column => $value) {
-                $index[strtolower($column)] = $value;
-            }
-            $indexes[] = $index;
-        }
-
-        return $indexes;
+        return [];
     }
 
     /**

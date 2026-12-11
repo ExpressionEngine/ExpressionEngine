@@ -22,27 +22,9 @@ $(document).ready(function () {
 	isNavigatingAway = false;
 
 	var publishForm = $("[data-publish] > form");
-	var ajaxRequest;
-	var debounceTimeout;
 	try {
 		sessionStorage.removeItem("preventNavigateAway");
 	} catch (e) {}
-
-	function debounceAjax(func, wait) {
-	    var result;
-
-        var context = this, args = arguments;
-        var later = function() {
-          debounceTimeout = null;
-          result = func.apply(context, args);
-        };
-
-        clearTimeout(debounceTimeout);
-		if (ajaxRequest) ajaxRequest.abort();
-
-		debounceTimeout = setTimeout(later, wait);
-		return result;
-	};
 
 	if (EE.publish.title_focus == true) {
 		publishForm.find("input[name=title]").focus();
@@ -160,6 +142,9 @@ $(document).ready(function () {
 	// Live Preview
 	// -------------------------------------------------------------------
 
+	var previewVersion = 0;
+	var ajaxRequest;
+	var debounceTimeout;
 	var tokenRefreshRequest = null;
 	var tokenRefreshSkew = 30;
 
@@ -219,14 +204,14 @@ $(document).ready(function () {
 	};
 
 	var ensurePreviewToken = function(iframe, preview_url, token_url, done, forceRefresh) {
-		var token = $(iframe).data('token');
-		if (!token_url || (!forceRefresh && !shouldRefreshToken(token))) {
-			done();
+		if (tokenRefreshRequest) {
+			tokenRefreshRequest.always(done);
 			return;
 		}
 
-		if (tokenRefreshRequest) {
-			tokenRefreshRequest.always(done);
+		var token = $(iframe).data('token');
+		if (!token_url || (!forceRefresh && !shouldRefreshToken(token))) {
+			done();
 			return;
 		}
 
@@ -254,7 +239,7 @@ $(document).ready(function () {
 		});
 	};
 
-	var sendPreviewRequest = function(retrying, forceRefresh) {
+	var sendPreviewRequest = function(version, retrying) {
 		var iframe         = $('iframe.live-preview__frame')[0],
 		    preview_url    = $(iframe).data('url'),
 		    token_url      = $(iframe).data('token-url'),
@@ -264,6 +249,7 @@ $(document).ready(function () {
 		$('.live-preview__preview-loader').addClass('loaded');
 
 		ensurePreviewToken(iframe, preview_url, token_url, function() {
+			if (version !== previewVersion) return;
 			preview_token = $(iframe).data('token');
 
 			ajaxRequest = $.ajax({
@@ -275,12 +261,22 @@ $(document).ready(function () {
 					request.setRequestHeader("Access-Control-Allow-Origin", window.location.origin);
 					if (preview_token) {
 						request.setRequestHeader("Authorization", "Bearer " + preview_token);
+						request.setRequestHeader("EE-Live-Preview-Token", preview_token);
 					}
 				},
 				data: publishForm.serialize(),
+				error: function(xhr, status, error) {
+					if (status === 'abort') return;
+
+					_.defer(function() {
+						throw error;
+					});
+				},
 				complete: function(xhr) {
+					if (version !== previewVersion) return;
+					ajaxRequest = null;
 					if (xhr.status === 403 && !retrying && token_url) {
-						sendPreviewRequest(true, true);
+						sendPreviewRequest(version, true);
 						return;
 					}
 					if (xhr.responseText !== undefined) {
@@ -290,24 +286,32 @@ $(document).ready(function () {
 					}
 					// Hide the refreshing indicator
 					$('.live-preview__preview-loader').removeClass('loaded');
-					ajaxRequest = null;
 				},
 			});
-		}, forceRefresh);
+		}, retrying);
 	};
 
-	var fetchPreview = function() {
-		sendPreviewRequest(false, false);
+	var cancelPreview = function() {
+		previewVersion++;
+		clearTimeout(debounceTimeout);
+		if (ajaxRequest) {
+			ajaxRequest.abort();
+			ajaxRequest = null;
+		}
+	};
+
+	var fetchPreview = function(wait) {
+		cancelPreview();
+		var version = previewVersion;
+		debounceTimeout = setTimeout(function() {
+			sendPreviewRequest(version, false);
+		}, wait || 0);
 	};
 
 	$(document).on('entry:preview', function (event, wait) {
-		if (wait == undefined) {
-			wait = 0;
-		}
-
 		// Only update the live preview if it's open
 		if ($('.live-preview-container:visible').length) {
-			debounceAjax(fetchPreview, wait);
+			fetchPreview(wait);
 		}
 	});
 
@@ -364,6 +368,7 @@ $(document).ready(function () {
 
 	$('.js-close-live-preview').on('click', function(e) {
 		e.preventDefault()
+		cancelPreview();
 
 		// Move the publish form back to the main page from the live preview modal
 		$('[data-publish]').append($('.live-preview__form-content').children());

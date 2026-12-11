@@ -77,10 +77,10 @@ class LivePreviewToken
         $ttl = null,
         $site_id = null
     ) {
-        $site_id = $site_id ?? (int) ee()->config->item('site_id');
+        $site_id = $site_id !== null ? $site_id : (int) ee()->config->item('site_id');
         $session_id = (string) $this->session_delegate->userdata('session_id');
 
-        $origin_hash = $this->hashValue($this->normalizeOrigin($origin));
+        $origin_hash = $this->hashValue(PreviewOrigin::normalize($origin));
         $return_hash = $this->hashValue($this->normalizeReturn($return));
 
         $claims = [
@@ -163,15 +163,15 @@ class LivePreviewToken
             return null;
         }
 
-        $site_id = $site_id ?? (int) ee()->config->item('site_id');
+        $site_id = $site_id !== null ? $site_id : (int) ee()->config->item('site_id');
         $meta = $this->token->validate($token);
         if (!is_array($meta)) {
             return null;
         }
 
-        $meta_channel_id = (int) ($meta['channel_id'] ?? 0);
-        $meta_entry_id = $meta['entry_id'] ?? null;
-        $meta_site_id = (int) ($meta['site_id'] ?? 0);
+        $meta_channel_id = isset($meta['channel_id']) ? (int) $meta['channel_id'] : 0;
+        $meta_entry_id = isset($meta['entry_id']) ? $meta['entry_id'] : null;
+        $meta_site_id = isset($meta['site_id']) ? (int) $meta['site_id'] : 0;
 
         if ($meta_site_id !== (int) $site_id) {
             return null;
@@ -225,7 +225,7 @@ class LivePreviewToken
         }
 
         $session_member_id = (int) ee()->session->userdata('member_id');
-        $token_member_id = (int) ($meta['member_id'] ?? 0);
+        $token_member_id = isset($meta['member_id']) ? (int) $meta['member_id'] : 0;
         if ($session_member_id && $token_member_id && $session_member_id !== $token_member_id) {
             return null;
         }
@@ -235,18 +235,21 @@ class LivePreviewToken
             return null;
         }
 
-        $permission = ee('Permission', $meta['site_id'] ?? null);
+        $permission = ee('Permission', isset($meta['site_id']) ? $meta['site_id'] : null);
         if ($session_member_id !== $member_id) {
-            $member = ee('Model')->get('Member', $member_id)->with('Roles')->first();
-            if (empty($member)) {
+            $member = ee('Model')->get('Member', $member_id)->with('Roles', 'PrimaryRole')->first();
+            if (empty($member) || ! $member->PrimaryRole) {
                 return null;
             }
             $permission = new Permission(
                 ee('Model'),
-                [],
+                [
+                    'primary_role_id' => $member->PrimaryRole->getId(),
+                    'primary_role_name' => $member->PrimaryRole->name
+                ],
                 $member->getPermissions(),
                 $member->Roles->getDictionary('role_id', 'name'),
-                $meta['site_id'] ?? ee()->config->item('site_id')
+                isset($meta['site_id']) ? $meta['site_id'] : ee()->config->item('site_id')
             );
         }
 
@@ -269,39 +272,6 @@ class LivePreviewToken
         }
 
         return (string) $key;
-    }
-
-    /**
-     * Normalize an origin-like value to scheme://host[:port].
-     *
-     * @param string|null $value
-     * @return string|null
-     */
-    private function normalizeOrigin($value)
-    {
-        if (empty($value)) {
-            return null;
-        }
-
-        $value = trim($value);
-        if (strpos($value, '//') === 0) {
-            $value = (ee('Request')->isEncrypted() ? 'https:' : 'http:') . $value;
-        } elseif (!preg_match('#^https?://#i', $value)) {
-            $value = (ee('Request')->isEncrypted() ? 'https://' : 'http://') . $value;
-        }
-
-        $parts = parse_url($value);
-        if (!$parts || empty($parts['host'])) {
-            return null;
-        }
-
-        $scheme = !empty($parts['scheme']) ? strtolower($parts['scheme']) : (ee('Request')->isEncrypted() ? 'https' : 'http');
-        $host = strtolower($parts['host']);
-        if (!empty($parts['port'])) {
-            $host .= ':' . $parts['port'];
-        }
-
-        return $scheme . '://' . $host;
     }
 
     /**
@@ -378,7 +348,7 @@ class LivePreviewToken
             return true;
         }
 
-        $normalized = $this->normalizeOrigin($origin);
+        $normalized = PreviewOrigin::normalize($origin);
         if (empty($normalized)) {
             return false;
         }
@@ -420,7 +390,7 @@ class LivePreviewToken
     private function validateSessionBinding(array $meta)
     {
         $current_session = (string) $this->session_delegate->userdata('session_id');
-        $token_session = (string) ($meta['session_id'] ?? '');
+        $token_session = isset($meta['session_id']) ? (string) $meta['session_id'] : '';
         $has_cookie = isset($this->session_delegate->cookies_exist)
             ? (bool) $this->session_delegate->cookies_exist
             : !empty($current_session);

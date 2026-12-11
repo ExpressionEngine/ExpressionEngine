@@ -393,15 +393,13 @@ class Template_model extends CI_Model
     }
 
     /**
-     * Create Group
+     * Create a template group and optionally grant access to the creator's role.
      *
-     * Inserts a new template group into the db
-     *
-     * @access	public
-     * @param	array
-     * @return	int
+     * @param array $data
+     * @param bool $grant_creator_access
+     * @return int
      */
-    public function create_group($data)
+    public function create_group($data, $grant_creator_access = true)
     {
         if ($data['is_site_default'] == 'y') {
             $this->db->where('site_id', $data['site_id']);
@@ -420,9 +418,9 @@ class Template_model extends CI_Model
         // access to the group they just created
         // We need also check if the user is logged in,
         // because it can be a anonymous request
-        if (!ee('Permission')->isSuperAdmin() && $this->session->userdata('member_id')) {
+        if ($grant_creator_access && !ee('Permission')->isSuperAdmin() && $this->session->userdata('member_id')) {
             $data = array();
-            $data['group_id'] = $this->session->userdata('group_id');
+            $data['role_id'] = $this->session->userdata('group_id');
             $data['template_group_id'] = $template_group_id;
 
             $this->db->insert('template_groups_roles', $data);

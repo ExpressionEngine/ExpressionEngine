@@ -568,7 +568,15 @@ class Template extends AbstractDesignController
             return false;
         }
 
-        $template->set($_POST);
+        $values = $_POST;
+        unset($values['group_id'], $values['site_id'], $values['template_id']);
+
+        if (! ee('Permission')->isSuperAdmin()) {
+            $values['allow_php'] = $template->isNew() ? 'n' : $template->allow_php;
+            $values['php_parse_location'] = $template->isNew() ? 'o' : $template->php_parse_location;
+        }
+
+        $template->set($values);
         $template->edit_date = ee()->localize->now;
         $template->last_author_id = ee()->session->userdata('member_id');
 
@@ -636,7 +644,9 @@ class Template extends AbstractDesignController
             $template->TemplateRoute = ee('Model')->make('TemplateRoute');
         }
 
-        $template->TemplateRoute->set($_POST);
+        $values = $_POST;
+        unset($values['route_id'], $values['template_id']);
+        $template->TemplateRoute->set($values);
         $result = $template->TemplateRoute->validate();
 
         if (! isset($_POST['save_modal']) && $response = $this->ajaxValidation($result)) {

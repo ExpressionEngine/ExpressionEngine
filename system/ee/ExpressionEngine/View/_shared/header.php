@@ -49,6 +49,22 @@
 		}
 		</script>
 
+		<?php if (ee()->session->userdata('member_id') && ee()->localize->format_date('%Y-%m-%d', $_SERVER['REQUEST_TIME'] ?? time(), ee()->config->item('default_site_timezone') ?: 'UTC') >= '2027-04-01') : ?>
+			<aside class="alert alert--error" aria-labelledby="ee6-security-banner-title" style="margin: 0; border: 0; border-radius: 0; background: #9c262e; color: #fff8f7;">
+				<div class="alert__icon" aria-hidden="true" style="color: inherit;">
+					<i class="fas fa-exclamation-circle fa-fw"></i>
+				</div>
+				<div class="alert__content">
+					<div class="alert__title" id="ee6-security-banner-title">ExpressionEngine 6 no longer receives security updates</div>
+					<div>
+						Upgrade to a supported version as soon as possible. Talk with your developer or one of our
+						<a href="https://expressionengine.com/partners" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: underline;">Trusted ExpressionEngine Partners</a>
+						about your upgrade options.
+					</div>
+				</div>
+			</aside>
+		<?php endif; ?>
+
 		<div class="global-alerts">
 		<?=ee('CP/Alert')->getAllBanners()?>
 		</div>

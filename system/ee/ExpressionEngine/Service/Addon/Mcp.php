@@ -71,7 +71,10 @@ class Mcp extends Controller
      */
     protected function parseParams(array $params)
     {
-        if (!empty($params['0'])) {
+        $this->action = '';
+        $this->id = '';
+
+        if (isset($params['0']) && $params['0'] !== '') {
             if (!is_numeric($params['0'])) {
                 $this->action = $params['0'];
             } else {
@@ -91,28 +94,29 @@ class Mcp extends Controller
      * @return string
      * @throws ControllerException
      */
-    protected function buildObject($domain, $useMcpClass = true)
+    protected function buildObject($domain)
     {
-        // This is to support the old way (Mcp/ folder) and the new supported way (ControlPanel/ folder)
-        if ($useMcpClass) {
-            $object = '\\' . $this->getRouteNamespace() . '\\Mcp\\' . Str::studly($domain);
-        } else {
-            $object = '\\' . $this->getRouteNamespace() . '\\ControlPanel\\Routes\\' . Str::studly($domain);
-        }
+        $namespace = '\\' . $this->getRouteNamespace();
+        $domain = Str::studly($domain);
 
-        if ($this->action) {
-            $stub = '\\' . Str::studly($this->action);
-            if (class_exists($object . $stub)) {
-                $object = $object . $stub;
-            } else {
-                $this->id = $this->action;
+        foreach (['\\Mcp\\', '\\ControlPanel\\Routes\\'] as $folder) {
+            $object = $namespace . $folder . $domain;
+
+            if ($this->action !== '') {
+                $nested = $object . '\\' . Str::studly($this->action);
+                if (class_exists($nested)) {
+                    return $nested;
+                }
+            }
+
+            if (class_exists($object)) {
+                break;
             }
         }
 
-        // If we cant find the old location in the Mcp folder, try the new location in the ControlPanel folder.
-        // This is done in this order so the error message shows the new way
-        if (! class_exists($object) && $useMcpClass) {
-            return $this->buildObject($domain, false);
+        if ($this->action !== '') {
+            $this->id = $this->action;
+            $this->action = '';
         }
 
         return $object;

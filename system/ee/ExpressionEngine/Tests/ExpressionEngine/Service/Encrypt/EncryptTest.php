@@ -210,4 +210,36 @@ class EncryptTest extends TestCase
         $encrypt = new Encrypt\Encrypt("SomeDefaultKey");
         $encrypt->verifySignature('Hi', 'John Hancock', null, 'FooBarAlgorithm');
     }
+
+    /**
+     * Preserve the forty-character hexadecimal key format.
+     *
+     * @return void
+     */
+    public function testGenerateKeyReturnsSha1LengthRandomHex()
+    {
+        $encrypt = new Encrypt\Encrypt("SomeDefaultKey");
+
+        $key = $encrypt->generateKey();
+
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{40}$/', $key);
+    }
+
+    /**
+     * Check that key generation avoids the former predictable sources.
+     *
+     * @return void
+     */
+    public function testGenerateKeyDoesNotUsePredictableRandomSources()
+    {
+        $method = new \ReflectionMethod(Encrypt\Encrypt::class, 'generateKey');
+        $source = implode('', array_slice(
+            file($method->getFileName()),
+            $method->getStartLine() - 1,
+            $method->getEndLine() - $method->getStartLine() + 1
+        ));
+
+        $this->assertStringNotContainsString('mt_rand(', $source);
+        $this->assertStringNotContainsString('uniqid(', $source);
+    }
 }

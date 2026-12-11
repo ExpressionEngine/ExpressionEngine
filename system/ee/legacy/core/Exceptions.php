@@ -82,7 +82,7 @@ class EE_Exceptions
 
         list($error_constant, $error_category) = $this->lookupSeverity($severity);
 
-        if (REQ == 'CLI') {
+        if (defined('REQ') && REQ === 'CLI') {
             stdout('PHP ' . $error_category . ':', CLI_STDOUT_FAILURE);
             echo $message . "\n";
             echo $filepath . ": $line\n\n";
@@ -273,6 +273,17 @@ class EE_Exceptions
         // We'll only want to show certain information, like file paths, if we're allowed
         $debug = (bool) (DEBUG or (isset(ee()->config) && ee()->config->item('debug') > 1) or (isset(ee()->session) && ee('Permission')->isSuperAdmin()));
 
+        // If the request came from the cli, show an appropriate message
+        if (defined('REQ') && REQ === 'CLI') {
+            echo "$error_type caught:\n";
+            echo html_entity_decode($message) . "\n";
+            echo html_entity_decode($location) . "\n";
+            foreach ($trace as $stackItem) {
+                echo html_entity_decode($stackItem) . "\n";
+            }
+            exit(1);
+        }
+
         // Hide sensitive information such as file paths and database information
         if (! $debug) {
             $location_parts = explode('/', $location);
@@ -280,6 +291,18 @@ class EE_Exceptions
 
             if (strpos($message, 'SQLSTATE') !== false) {
                 $message = 'There was a database connection error or a problem with a query. Log in as a super admin or enable debugging for more information.';
+            }
+
+            if ((! defined('INSTALLER') || ! INSTALLER) && (! isset(ee()->session) || ee()->session->userdata('member_id') == 0)) {
+                log_message('error', "{$error_type}: {$exception->getMessage()} in {$exception->getFile()}:{$exception->getLine()}");
+
+                if (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && $_SERVER['HTTP_X_REQUESTED_WITH'] == 'XMLHttpRequest') {
+                    echo json_encode(['messageType' => 'error', 'message' => 'An unexpected error occurred.']);
+                } else {
+                    echo 'An unexpected error occurred. Please contact the site administrator if the problem persists.';
+                }
+
+                exit;
             }
         }
 
@@ -291,17 +314,6 @@ class EE_Exceptions
                 'trace' => $trace
             ];
             echo json_encode($return);
-            exit;
-        }
-
-        // If the request came from the cli, show an appropriate message
-        if (REQ === 'CLI') {
-            echo "$error_type caught:\n";
-            echo html_entity_decode($message) . "\n";
-            echo html_entity_decode($location) . "\n";
-            foreach ($trace as $stackItem) {
-                echo html_entity_decode($stackItem) . "\n";
-            }
             exit;
         }
 
@@ -328,6 +340,9 @@ class EE_Exceptions
      */
     private function lookupSeverity($severity)
     {
+        if (PHP_VERSION_ID < 80000 && $severity === E_STRICT) {
+            return array('E_STRICT', 'Notice');
+        }
         switch ($severity) {
             case E_ERROR:
                 return array('E_ERROR', 'Error');
@@ -351,8 +366,6 @@ class EE_Exceptions
                 return array('E_USER_WARNING', 'Warning');
             case E_USER_NOTICE:
                 return array('E_USER_NOTICE', 'Notice');
-            case E_STRICT:
-                return array('E_STRICT', 'Notice');
             case E_RECOVERABLE_ERROR:
                 return array('E_RECOVERABLE_ERROR', 'Error');
             case E_DEPRECATED:

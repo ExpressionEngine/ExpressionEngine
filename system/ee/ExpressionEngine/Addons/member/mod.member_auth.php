@@ -439,11 +439,6 @@ class Member_auth extends Member
         $return_link = ee()->functions->determine_return(true);
         $return_error_link = ee()->functions->determine_error_return();
 
-        // If they are already logged out then send them away.
-        if (ee()->session->userdata('member_id') === 0) {
-            return ee()->functions->redirect($return_link);
-        }
-
         // If this is a GET request, they're using the `path="logout"` tag so check the CSRF Token.
         if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $token = false;
@@ -458,6 +453,12 @@ class Member_auth extends Member
                 return ee()->output->show_user_error('general', array(lang('not_authorized')));
             }
         }
+
+        // If they are already logged out then send them away.
+        if (ee()->session->userdata('member_id') === 0) {
+            return ee()->functions->redirect($return_link);
+        }
+
         // Kill the session and cookies
         ee()->db->where('site_id', ee()->config->item('site_id'));
         ee()->db->where('ip_address', ee()->input->ip_address());

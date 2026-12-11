@@ -15,6 +15,18 @@ use ExpressionEngine\Cli\Help;
 use ExpressionEngine\Cli\Status;
 use ExpressionEngine\Cli\Context\OptionFactory;
 
+/**
+ * Commands may declare their own typed metadata or supply it at runtime.
+ *
+ * @property string $name
+ * @property string $signature
+ * @property string $usage
+ * @property array $commandOptions
+ * @property string $summary
+ * @property string $description
+ * @property object $options
+ */
+#[\AllowDynamicProperties]
 class Cli
 {
     /**
@@ -46,48 +58,6 @@ class Cli
      * @var [type]
      */
     public $arguments;
-
-    /**
-     * name of command
-     * @var string
-     */
-    public $name;
-
-    /**
-     * signature of command
-     * @var string
-     */
-    public $signature;
-
-    /**
-     * How to use command
-     * @var string
-     */
-    public $usage;
-
-    /**
-     * options available for use in command
-     * @var array
-     */
-    public $commandOptions;
-
-    /**
-     * Summary of the command
-     * @var string
-     */
-    public $summary;
-
-    /**
-     * Description of the command
-     * @var string
-     */
-    public $description;
-
-    /**
-     * Command options
-     * @var object
-     */
-    public $options;
 
     /**
      * list of commands available from EE
