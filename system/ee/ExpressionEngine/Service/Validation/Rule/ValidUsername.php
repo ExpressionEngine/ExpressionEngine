@@ -18,10 +18,16 @@ use ExpressionEngine\Service\Validation\ValidationRule;
 class ValidUsername extends ValidationRule
 {
     protected $last_error = '';
+    protected $last_error_params = array();
 
     public function validate($key, $username)
     {
         $username = (string) $username;
+        $this->last_error = '';
+        $this->last_error_params = array();
+
+        ee()->lang->loadfile('myaccount');
+
         if (preg_match("/[\|'\"!<>\{\}]/", $username)) {
             $this->last_error = 'invalid_characters_in_username';
             return false;
@@ -29,8 +35,9 @@ class ValidUsername extends ValidationRule
 
         // Is username min length correct?
         $un_length = ee()->config->item('un_min_len');
-        if (strlen($username) < ee()->config->item('un_min_len')) {
-            $this->last_error = sprintf(lang('username_too_short'), $un_length);
+        if (strlen($username) < $un_length) {
+            $this->last_error = 'username_too_short';
+            $this->last_error_params = array($un_length);
             return false;
         }
 
@@ -45,6 +52,11 @@ class ValidUsername extends ValidationRule
     public function getLanguageKey()
     {
         return $this->last_error;
+    }
+
+    public function getLanguageData()
+    {
+        return array($this->getLanguageKey(), $this->last_error_params);
     }
 }
 
