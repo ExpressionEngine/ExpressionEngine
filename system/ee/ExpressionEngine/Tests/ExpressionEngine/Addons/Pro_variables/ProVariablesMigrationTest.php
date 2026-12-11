@@ -6,12 +6,6 @@ if (! class_exists('CI_DB_driver')) {
 if (! class_exists('CI_DB_active_record')) {
     require_once SYSPATH . 'ee/legacy/database/DB_active_rec.php';
 }
-if (! class_exists('CI_DB')) {
-    class_alias('CI_DB_active_record', 'CI_DB');
-}
-if (! class_exists('CI_DB_mysqli_driver')) {
-    require_once SYSPATH . 'ee/legacy/database/drivers/mysqli/mysqli_driver.php';
-}
 if (! class_exists('CI_DB_forge')) {
     require_once SYSPATH . 'ee/legacy/database/DB_forge.php';
 }
@@ -268,10 +262,9 @@ class ProVariablesSqliteForge extends CI_DB_mysqli_forge
     }
 }
 
-class ProVariablesSqliteDbDriver extends CI_DB_mysqli_driver
+class ProVariablesSqliteDbDriver extends CI_DB_active_record
 {
     public $dbprefix = 'exp_';
-    public $_escape_char = '`';
     private $pdo;
     private $log;
 
@@ -298,6 +291,39 @@ class ProVariablesSqliteDbDriver extends CI_DB_mysqli_driver
     public function _list_tables($prefix_limit = false)
     {
         return "SELECT name AS TABLE_NAME FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
+    }
+
+    protected function _from_tables($tables)
+    {
+        if (! is_array($tables)) {
+            $tables = [$tables];
+        }
+
+        return implode(', ', $tables);
+    }
+
+    protected function _update($table, $values, $where, $orderby = [], $limit = false)
+    {
+        $valstr = [];
+        foreach ($values as $key => $val) {
+            $valstr[] = $key . ' = ' . $val;
+        }
+
+        $sql = 'UPDATE ' . $table . ' SET ' . implode(', ', $valstr);
+
+        if ($where != '' && count($where) >= 1) {
+            $sql .= ' WHERE ' . implode(' ', $where);
+        }
+
+        if (count($orderby) >= 1) {
+            $sql .= ' ORDER BY ' . implode(', ', $orderby);
+        }
+
+        if ($limit) {
+            $sql .= ' LIMIT ' . $limit;
+        }
+
+        return $sql;
     }
 
     public function query($sql, $binds = false, $return_object = true)
