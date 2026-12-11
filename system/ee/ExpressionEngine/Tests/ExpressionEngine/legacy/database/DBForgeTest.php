@@ -7,12 +7,19 @@ if (! function_exists('show_error')) {
     }
 }
 
+require_once SYSPATH . 'ee/legacy/database/DB_driver.php';
 require_once SYSPATH . 'ee/legacy/database/DB_forge.php';
+require_once SYSPATH . 'ee/legacy/libraries/Smartforge.php';
 
 use PHPUnit\Framework\TestCase;
 
 class DBForgeTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        ee()->resetMocks();
+    }
+
     public function testCreateAndDropDatabaseHandleSqlOrBooleanReturn(): void
     {
         $db = new DBForgeDbStub();
@@ -137,6 +144,101 @@ class DBForgeTest extends TestCase
 
         $result = $forge->rename_table('old', 'new');
         $this->assertSame('query:RENAME_TABLE exp_old TO exp_new', $result);
+    }
+
+    public function testRenameTableInvalidatesTableExistsCacheOnSameDriver(): void
+    {
+        $schema = new DBForgeInMemorySchema(['exp_low_variables_grid_field_7']);
+        $db = new DBForgeRealTableExistsDriver($schema);
+        $forge = new DBForgeTestable($db);
+
+        // Prime the table_names cache via the real table_exists() / list_tables() flow.
+        $this->assertTrue($db->table_exists('low_variables_grid_field_7'));
+        $this->assertFalse($db->table_exists('pro_variables_grid_field_7'));
+        $this->assertSame(1, $db->listTablesQueries);
+
+        $result = $forge->rename_table('low_variables_grid_field_7', 'pro_variables_grid_field_7');
+
+        $this->assertTrue($result);
+        $this->assertFalse($db->table_exists('low_variables_grid_field_7'));
+        $this->assertTrue($db->table_exists('pro_variables_grid_field_7'));
+        $this->assertSame(2, $db->listTablesQueries);
+    }
+
+    public function testRenameTableInvalidatesTableExistsCacheOnSeparateFacadeDb(): void
+    {
+        $schema = new DBForgeInMemorySchema(['exp_low_variables_grid_field_7']);
+        $facadeDb = new DBForgeRealTableExistsDriver($schema);
+        $forgeDb = new DBForgeRealTableExistsDriver($schema);
+
+        ee()->setMock('db', $facadeDb);
+        $forge = new DBForgeTestable($forgeDb);
+
+        // Prime ee()->db's cache while DB_forge uses a separate driver instance (like ee('db') in EE7).
+        $this->assertTrue($facadeDb->table_exists('low_variables_grid_field_7'));
+        $this->assertFalse($facadeDb->table_exists('pro_variables_grid_field_7'));
+        $this->assertSame(1, $facadeDb->listTablesQueries);
+
+        $result = $forge->rename_table('low_variables_grid_field_7', 'pro_variables_grid_field_7');
+
+        $this->assertTrue($result);
+        $this->assertFalse($facadeDb->table_exists('low_variables_grid_field_7'));
+        $this->assertTrue($facadeDb->table_exists('pro_variables_grid_field_7'));
+        $this->assertSame(2, $facadeDb->listTablesQueries);
+    }
+
+    public function testRenameTablePreservesCacheWhenQueryFails(): void
+    {
+        $schema = new DBForgeInMemorySchema(['exp_old']);
+        $facadeDb = new DBForgeRealTableExistsDriver($schema);
+        $forgeDb = new DBForgeRealTableExistsDriver($schema);
+        $forgeDb->failRename = true;
+
+        ee()->setMock('db', $facadeDb);
+        $forge = new DBForgeTestable($forgeDb);
+
+        $this->assertTrue($facadeDb->table_exists('old'));
+        $this->assertTrue($forgeDb->table_exists('old'));
+
+        $this->assertFalse($forge->rename_table('old', 'new'));
+        $this->assertArrayHasKey('table_names', $facadeDb->data_cache);
+        $this->assertArrayHasKey('table_names', $forgeDb->data_cache);
+    }
+
+    public function testSmartforgeRenameTablePreventsDuplicateRenameAndPreservesCollisionCheck(): void
+    {
+        $schema = new DBForgeInMemorySchema(['exp_old', 'exp_existing_src', 'exp_existing_dst']);
+        $facadeDb = new DBForgeRealTableExistsDriver($schema);
+        $forgeDb = new DBForgeRealTableExistsDriver($schema);
+        $forge = new DBForgeTestable($forgeDb);
+
+        $logger = new class {
+            public $messages = [];
+
+            public function updater($message, $is_warning = false)
+            {
+                $this->messages[] = $message;
+            }
+        };
+
+        ee()->setMock('db', $facadeDb);
+        ee()->setMock('dbforge', $forge);
+        ee()->setMock('logger', $logger);
+
+        $smartforge = new Smartforge();
+
+        // First rename succeeds and invalidates ee()->db's cached table list.
+        $this->assertTrue($smartforge->rename_table('old', 'new'));
+        $this->assertSame(['RENAME_TABLE exp_old TO exp_new'], $forgeDb->renameQueries);
+
+        // Second rename sees the old table is gone and does not issue another rename query.
+        $this->assertFalse($smartforge->rename_table('old', 'new'));
+        $this->assertSame(['RENAME_TABLE exp_old TO exp_new'], $forgeDb->renameQueries);
+
+        // Destination collision check still blocks renaming onto an existing table.
+        $this->assertFalse($smartforge->rename_table('existing_src', 'existing_dst'));
+        $this->assertSame(['RENAME_TABLE exp_old TO exp_new'], $forgeDb->renameQueries);
+        $this->assertStringContainsString('already exists', end($logger->messages));
     }
 
     public function testAddColumnHandlesMissingTableFailureAndSuccessPaths(): void
@@ -493,5 +595,87 @@ class DBForgeDbStub
     public function list_tables()
     {
         return $this->tables;
+    }
+}
+
+class DBForgeInMemorySchema
+{
+    public $tables = [];
+
+    public function __construct(array $tables)
+    {
+        $this->tables = array_values($tables);
+    }
+
+    public function rename(string $old, string $new): bool
+    {
+        $index = array_search($old, $this->tables, true);
+        if ($index === false || in_array($new, $this->tables, true)) {
+            return false;
+        }
+
+        $this->tables[$index] = $new;
+
+        return true;
+    }
+}
+
+class DBForgeRealTableExistsDriver extends CI_DB_driver
+{
+    public $dbprefix = 'exp_';
+    public $listTablesQueries = 0;
+    public $renameQueries = [];
+    public $failRename = false;
+    private $schema;
+
+    public function __construct(DBForgeInMemorySchema $schema)
+    {
+        parent::__construct(['dbprefix' => 'exp_']);
+        $this->schema = $schema;
+    }
+
+    public function _list_tables($prefix_limit = false)
+    {
+        return 'SHOW TABLES';
+    }
+
+    public function query($sql, $binds = false, $return_object = true)
+    {
+        if ($sql === 'SHOW TABLES') {
+            $this->listTablesQueries++;
+            $rows = array_map(static function (string $table): array {
+                return ['TABLE_NAME' => $table];
+            }, $this->schema->tables);
+
+            return new class ($rows) {
+                private $rows;
+
+                public function __construct(array $rows)
+                {
+                    $this->rows = $rows;
+                }
+
+                public function num_rows(): int
+                {
+                    return count($this->rows);
+                }
+
+                public function result_array(): array
+                {
+                    return $this->rows;
+                }
+            };
+        }
+
+        if (preg_match('/^RENAME_TABLE\s+(\S+)\s+TO\s+(\S+)$/', $sql, $matches)) {
+            $this->renameQueries[] = $sql;
+            if ($this->failRename) {
+                return false;
+            }
+
+            return $this->schema->rename($matches[1], $matches[2]);
+        }
+
+        return true;
     }
 }
