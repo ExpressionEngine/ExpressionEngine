@@ -93,6 +93,7 @@ class Result
             if (isset($this->primary_keys[$alias])) {
                 $pkey = $this->primary_keys[$alias];
                 $value = $row[$pkey];
+                $value = $value === null ? '' : $value;
 
                 if (isset($this->objects[$alias][$value])) {
                     $object = $this->objects[$alias][$value];
@@ -123,7 +124,8 @@ class Result
             $object->fill($model_data);
 
             // store for results and reuse
-            $this->objects[$alias][$object->getId()] = $object;
+            $object_id = $object->getId();
+            $this->objects[$alias][$object_id === null ? '' : $object_id] = $object;
 
             // on the first pass, memoize primary key names
             if (! isset($this->primary_keys[$alias])) {
@@ -135,6 +137,7 @@ class Result
 
         // connect ids
         foreach ($row_object_ids as $alias => $id) {
+            $id = $id === null ? '' : $id;
             $related = $row_object_ids;
             unset($related[$alias]);
 
