@@ -68,16 +68,16 @@ class MemberImportTest extends TestCase
     }
 
     /**
-     * Verify that Utilities access alone cannot run an import action.
+     * Verify that delegated import access cannot run an import action.
      *
      * @dataProvider importActions
      * @param string $action
      * @param array $arguments
      * @return void
      */
-    public function testUtilityAccessAloneIsInsufficient($action, array $arguments)
+    public function testDelegatedImporterCannotRunImportActions($action, array $arguments)
     {
-        $controller = $this->makeControllerWithImportAccess(false);
+        $controller = $this->makeController(false);
 
         $this->expectException(UtilitiesShowErrorException::class);
         $this->expectExceptionCode(403);
@@ -85,13 +85,13 @@ class MemberImportTest extends TestCase
     }
 
     /**
-     * Verify that an importer with both permissions reaches confirmation setup.
+     * Verify that a Super Admin reaches import confirmation setup.
      *
      * @return void
      */
-    public function testAuthorizedImporterReachesConfirmation()
+    public function testSuperAdminReachesConfirmation()
     {
-        $controller = $this->makeControllerWithImportAccess(true);
+        $controller = $this->makeController(true);
         $language = $this->getMockBuilder(\stdClass::class)->addMethods(['loadfile'])->getMock();
         $language->expects($this->once())->method('loadfile')->with('settings')
             ->willThrowException(new \RuntimeException('Loading confirmation settings'));
@@ -103,18 +103,16 @@ class MemberImportTest extends TestCase
     }
 
     /**
-     * Set the current member's import permission and construct the controller.
+     * Create the controller with delegated or Super Admin access.
      *
-     * @param bool $canImport
+     * @param bool $isSuperAdmin
      * @return MemberImport
      */
-    private function makeControllerWithImportAccess($canImport)
+    private function makeController($isSuperAdmin)
     {
-        $permissions = $this->getMockBuilder(\stdClass::class)->addMethods(['can'])->getMock();
-        $permissions->method('can')->willReturnMap([
-            ['access_utilities', true],
-            ['access_import', $canImport],
-        ]);
+        $permissions = $this->getMockBuilder(\stdClass::class)->addMethods(['can', 'isSuperAdmin'])->getMock();
+        $permissions->method('can')->willReturn(true);
+        $permissions->method('isSuperAdmin')->willReturn($isSuperAdmin);
         ee()->setMock('Permission', $permissions);
 
         return (new \ReflectionClass(MemberImport::class))->newInstanceWithoutConstructor();

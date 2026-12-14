@@ -1698,7 +1698,7 @@ class JumpMenu extends AbstractJumpMenu
                 'dynamic' => false,
                 'addon' => false,
                 'target' => 'utilities/member-import',
-                'permission' => 'can_access_import'
+                'permission' => 'is_super_admin'
             ),
             'systemUtilitiesMassNotificationExport' => array(
                 'icon' => 'fa-hammer',
@@ -2041,6 +2041,7 @@ class JumpMenu extends AbstractJumpMenu
         foreach ($items[1] as $name => $item) {
             if (!ee('Permission')->isSuperAdmin() && !empty($item['permission']) && !ee('Permission')->hasAny($item['permission'])) {
                 unset($items[1][$name]);
+                continue;
             }
             if (!isset($item['command_title'])) {
                 $items[1][$name]['command_title'] = lang('jump_' . $name);

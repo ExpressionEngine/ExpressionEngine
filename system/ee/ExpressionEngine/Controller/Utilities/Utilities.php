@@ -91,6 +91,8 @@ class Utilities extends CP_Controller
                 ->addBasicList();
             if (ee('Permission')->can('access_import')) {
                 $member_tools->addItem(lang('file_converter'), ee('CP/URL')->make('utilities/import-converter'));
+            }
+            if (ee('Permission')->isSuperAdmin()) {
                 $member_tools->addItem(lang('member_import'), ee('CP/URL')->make('utilities/member-import'));
             }
             if (ee('Permission')->can('access_members')) {
