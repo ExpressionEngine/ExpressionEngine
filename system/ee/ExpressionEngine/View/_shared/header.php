@@ -49,7 +49,7 @@
 		}
 		</script>
 
-		<?php if (ee()->session->userdata('member_id') && ee()->localize->format_date('%Y-%m-%d', $_SERVER['REQUEST_TIME'] ?? time(), ee()->config->item('default_site_timezone') ?: 'UTC') >= '2027-04-01') : ?>
+		<?php if (ee()->session->userdata('member_id') && ee()->localize->format_date('%Y-%m-%d', isset($_SERVER['REQUEST_TIME']) ? $_SERVER['REQUEST_TIME'] : time(), ee()->config->item('default_site_timezone') ?: 'UTC') >= '2027-04-01') : ?>
 			<aside class="alert alert--error" aria-labelledby="ee6-security-banner-title" style="margin: 0; border: 0; border-radius: 0; background: #9c262e; color: #fff8f7;">
 				<div class="alert__icon" aria-hidden="true" style="color: inherit;">
 					<i class="fas fa-exclamation-circle fa-fw"></i>

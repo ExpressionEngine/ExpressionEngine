@@ -5,7 +5,7 @@ if (! empty($section) && $section != 'homepage') {
     return;
 }
 
-$site_date = ee()->localize->format_date('%Y-%m-%d', $_SERVER['REQUEST_TIME'] ?? time(), ee()->config->item('default_site_timezone') ?: 'UTC');
+$site_date = ee()->localize->format_date('%Y-%m-%d', isset($_SERVER['REQUEST_TIME']) ? $_SERVER['REQUEST_TIME'] : time(), ee()->config->item('default_site_timezone') ?: 'UTC');
 ?>
 
 <?php if ($site_date >= '2027-01-01' && $site_date < '2027-03-01') : ?>
