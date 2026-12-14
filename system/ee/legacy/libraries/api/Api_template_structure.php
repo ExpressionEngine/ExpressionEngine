@@ -224,6 +224,8 @@ class Api_template_structure extends Api
      */
     public function file_extensions($template_type)
     {
+        $template_type = $template_type === null ? '' : $template_type;
+
         // Check our standard template types for a file extension
         if (isset($this->file_extensions[$template_type])) {
             return $this->file_extensions[$template_type];
