@@ -31,13 +31,13 @@ class MemberImport extends Utilities
     }
 
     /**
-     * Require access to both Utilities and the member import tool.
+     * Restrict member import to Super Admins.
      *
      * @return void
      */
     private function authorizeImport()
     {
-        if (! ee('Permission')->can('access_utilities') || ! ee('Permission')->can('access_import')) {
+        if (! ee('Permission')->isSuperAdmin()) {
             show_error(lang('unauthorized_access'), 403);
         }
     }
