@@ -339,6 +339,21 @@ context('Channel Layouts: Create/Edit', () => {
 
     })
 
+    it('keeps unavailable fields in order when moving a field between tabs', function() {
+        cy.window().its('EE.publish_layout').then(([publish, date]) => {
+            publish.unavailable = {1: {field: 'missing__publish'}}
+            date.unavailable = {1: {field: 'missing__date'}}
+        })
+
+        page.get('date_tab').click()
+        page.get('fields').filter(':visible').first().find('.ui-sortable-handle').dragTo(page.$('publish_tab'))
+
+        cy.window().its('EE.publish_layout').should(([publish, date]) => {
+            expect(publish.unavailable[2].field).to.equal('missing__publish')
+            expect(date.unavailable[0].field).to.equal('missing__date')
+        })
+    })
+
     // Bug #21220
     it('can move Entry Date to a new tab and retain the "required" class', function() {
         page.get('date_tab').click()

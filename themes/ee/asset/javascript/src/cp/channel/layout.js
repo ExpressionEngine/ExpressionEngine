@@ -50,6 +50,34 @@ $(document).ready(function () {
 	var spring;
 	var spring_delay = 500;
 
+	function shiftUnavailable(tab, from, offset)
+	{
+		if (!tab.unavailable) return;
+
+		var shifted = {};
+		Object.keys(tab.unavailable).forEach(function(position, i) {
+			// Subtract earlier unavailable fields to compare against the visible row.
+			var index = Number(position);
+			shifted[index - i >= from ? index + offset : index] = tab.unavailable[position];
+		});
+		tab.unavailable = shifted;
+	}
+
+	function moveField(index)
+	{
+		var source = EE.publish_layout[start_tab];
+		var target = EE.publish_layout[getTabIndex()];
+
+		if (source !== target) {
+			shiftUnavailable(source, start_pos + 1, -1);
+			shiftUnavailable(target, index, 1);
+		}
+
+		source.fields.splice(start_pos, 1);
+		target.fields.splice(index, 0, field);
+		field = null;
+	}
+
 	function makeTabsDroppable()
 	{
 		tabs.find('.tab-bar__tab').droppable({
@@ -80,9 +108,7 @@ $(document).ready(function () {
 						$(tab).find('.tab-off').trigger('click');
 					}
 				}
-				// Add the field to the publish_layout array
-				EE.publish_layout[getTabIndex()].fields.unshift(field);
-				// field = null;
+				moveField(0);
 			},
 			over: function(e, ui) {
 				tab = this;
@@ -146,15 +172,8 @@ $(document).ready(function () {
 			ui.placeholder.append('<div class="none"></div>');
 		},
 		receive: function(event, ui) {
-
 			if (field != null) {
-				var fieldIndex = sheets.filter('.tab-open').find('.js-layout-item').index(ui.item[0]);
-				//remove item from original tab array
-				EE.publish_layout[start_tab].fields.splice(start_pos, 1)[0];
-
-				//add item to the new tab array
-				EE.publish_layout[getTabIndex()].fields.splice(fieldIndex, 0, field);
-				field = null;
+				moveField(sheets.filter('.tab-open').find('.js-layout-item').index(ui.item[0]));
 			}
 		},
 		stop: function (event, ui) {
@@ -167,23 +186,10 @@ $(document).ready(function () {
 				$('div.tab-open .layout-item-wrapper').remove();
 			}
 
-			if (ui.item.index() != start_pos && EE.publish_layout[start_tab] == EE.publish_layout[getTabIndex()]) {
-				if (field != null) {
-					var fieldIndex = sheets.filter('.tab-open').find('.js-layout-item').index(ui.item[0]);
-					//remove item from original tab array
-					EE.publish_layout[start_tab].fields.splice(start_pos, 1)[0];
-
-					//add item to the new tab array
-					EE.publish_layout[getTabIndex()].fields.splice(fieldIndex, 0, field);
-					field = null;
-				}
+			if (field != null && EE.publish_layout[start_tab] == EE.publish_layout[getTabIndex()]) {
+				moveField(sheets.filter('.tab-open').find('.js-layout-item').index(ui.item[0]));
 			}
 
-			if (ui.item.index() == -1) {
-				//remove item from original tab array because we added it in the makeTabsDroppable()
-				EE.publish_layout[start_tab].fields.splice(start_pos, 1)[0];
-				field = null;
-			}
 			start_pos = null;
 			start_tab = null;
 		}
