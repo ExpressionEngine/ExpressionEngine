@@ -138,7 +138,7 @@ class Fields extends AbstractFieldsController
 
             $data[] = [
                 'id' => $field->getId(),
-                'label' => $field->field_label,
+                'label' => \htmlspecialchars((string) $field->field_label),
                 'faded' => strtolower($fieldtype),
                 'href' => $edit_url,
                 'extra' => LD . $field->field_name . RD,

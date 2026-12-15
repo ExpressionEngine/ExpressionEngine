@@ -12,6 +12,7 @@ namespace ExpressionEngine\Service\Addon\Controllers\Mcp;
 
 use ExpressionEngine\Service\Addon\Controllers\AbstractRoute as CoreAbstractRoute;
 use ExpressionEngine\Service\Addon\Exceptions\Controllers\Mcp\RouteException;
+use ExpressionEngine\Service\Sidebar\Sidebar;
 
 abstract class AbstractRoute extends CoreAbstractRoute
 {
@@ -49,18 +50,35 @@ abstract class AbstractRoute extends CoreAbstractRoute
     protected $base_url = '';
 
     /**
-     * @var bool
+     * @var ExpressionEngine\Service\Sidebar\BasicItem
      */
-    protected $active_sidebar = false;
+    protected $currentSidebarItem = null;
+
+    // Available sidebar properties to set
+    protected $sidebar_title = null;
+    protected $sidebar_icon = null;
+    protected $sidebar_is_folder = false;
+    protected $sidebar_is_list = false;
+    protected $exclude_from_sidebar = false;
+    protected $sidebar_divider_before = false;
+    protected $sidebar_divider_after = false;
+    protected $sidebar_priority = 0;
 
     /**
-     * @var array
+     * @var AbstractSidebar|Sidebar|null
      */
+    protected $sidebar;
+
+    /** @var array Legacy route sidebar declarations. */
     protected $sidebar_data = [];
+
+    /** @var string|false Path of the active legacy sidebar item. */
+    protected $active_sidebar = false;
 
     public function __construct()
     {
-        if ($this->sidebar_data) {
+        // A dispatcher-supplied add-on name becomes available in processSidebar().
+        if ($this->sidebar_data && ($this->base_url !== '' || $this->getAddonName() !== '')) {
             $this->generateSidebar();
         }
     }
@@ -85,6 +103,7 @@ abstract class AbstractRoute extends CoreAbstractRoute
     public function setHeading($heading)
     {
         $this->heading = $heading;
+
         return $this;
     }
 
@@ -97,14 +116,54 @@ abstract class AbstractRoute extends CoreAbstractRoute
     }
 
     /**
-     * @param string $view
+     * Set the body from literal content or an existing add-on view.
+     *
+     * @param string $view HTML body or name of view
      * @param array $variables
      * @return $this
      */
     public function setBody($view, array $variables = [])
     {
+        if (! empty($variables) || $this->hasAddonView($view)) {
+            return $this->setView($view, $variables);
+        }
+
+        $this->body = $view;
+
+        return $this;
+    }
+
+    /**
+     * Check whether a literal body names a view relative to this add-on.
+     *
+     * @param string $name The body supplied without view variables.
+     * @return bool
+     */
+    private function hasAddonView($name)
+    {
+        if (! is_string($name) || strpbrk($name, "<>:\\\0\r\n") !== false
+            || array_intersect(explode('/', $name), ['', '.', '..'])) {
+            return false;
+        }
+
+        return ee('App')->has($this->addon_name)
+            && ee('View')->make($this->addon_name . ':' . $name)->findFile() !== null;
+    }
+
+    /**
+     * @param string $view
+     * @return $this
+     */
+    public function setView($view, array $variables = [])
+    {
+        // If they didnt pass a view with a ':', lets assume its an addon view
+        if (! ee('Str')->string_contains($view, ':')) {
+            $view = $this->addon_name . ':' . $view;
+        }
+
         $variables = $this->prepareBodyVars($variables);
-        $this->body = ee('View')->make($this->addon_name . ':' . $view)->render($variables);
+        $this->body = ee('View')->make($view)->render($variables);
+
         return $this;
     }
 
@@ -136,6 +195,7 @@ abstract class AbstractRoute extends CoreAbstractRoute
     protected function addBreadcrumb($url, $text)
     {
         $this->breadcrumbs[$this->url($url, true)] = lang($text);
+
         return $this;
     }
 
@@ -146,6 +206,33 @@ abstract class AbstractRoute extends CoreAbstractRoute
     protected function setBreadcrumbs(array $breadcrumbs = [])
     {
         $this->breadcrumbs = $breadcrumbs;
+
+        return $this;
+    }
+
+    public function processSidebar()
+    {
+        if ($this->sidebar_data) {
+            if ($this->sidebar === null) {
+                $this->generateSidebar();
+            }
+
+            return $this;
+        }
+
+        $sidebarClass = $this->getRouteNamespace() . '\ControlPanel\Sidebar';
+
+        // Check to see if the sidebar class exists. If not, return this
+        if (! class_exists($sidebarClass)) {
+            return $this;
+        }
+
+        // Process the sidebar
+        $this->sidebar = new $sidebarClass($this->getAddonName(), $this->getRouteNamespace());
+        $this->sidebar->process();
+
+        $this->autoSetCurrentSidebar();
+
         return $this;
     }
 
@@ -162,6 +249,77 @@ abstract class AbstractRoute extends CoreAbstractRoute
         }
 
         return ee('CP/URL')->make($path, $query)->compile();
+    }
+
+    /**
+     * @return mixed Siderbar Items
+     */
+    public function getCurrentSidebarItem()
+    {
+        // If we dont have a sidebar item, try to get it
+        if (empty($this->currentSidebarItem)) {
+            $this->autoSetCurrentSidebar();
+        }
+
+        return $this->currentSidebarItem;
+    }
+
+    public function autoSetCurrentSidebar()
+    {
+        $sidebar = $this->getSidebar();
+        if ($this->currentSidebarItem === null && $sidebar !== null) {
+            $this->currentSidebarItem = $sidebar->getItemByUrl($this->url($this->route_path));
+        }
+
+        if (!is_null($this->currentSidebarItem)) {
+            $this->currentSidebarItem->isActive();
+        }
+    }
+
+    /**
+     * Build the headers, links and active selection declared by an EE6 route.
+     *
+     * @return void
+     * @throws RouteException When a list item needs an unspecified route path.
+     */
+    protected function generateSidebar()
+    {
+        $this->sidebar = ee('CP/Sidebar')->make();
+        $this->currentSidebarItem = null;
+        foreach ($this->sidebar_data as $title => $section) {
+            $url = $section['path'] !== '' ? $this->url($section['path']) : null;
+            $header = $this->sidebar->addHeader(lang($title), $url);
+            if (! isset($section['list']) || ! is_array($section['list'])) {
+                continue;
+            }
+
+            $list = $header->addBasicList();
+            foreach ($section['list'] as $label => $path) {
+                $item = $list->addItem(lang($label), $this->url($path));
+                if ($this->currentSidebarItem === null && ($this->active_sidebar == $path || $this->getRoutePath() == $path)) {
+                    $this->currentSidebarItem = $item;
+                    $item->isActive();
+                }
+            }
+        }
+    }
+
+    public function getSidebarItems()
+    {
+        if (isset($this->sidebar->routes)) {
+            return $this->sidebar->routes;
+        }
+
+        return $this->sidebar instanceof Sidebar ? $this->sidebar->getItems() : [];
+    }
+
+    public function getSidebar()
+    {
+        if ($this->sidebar === null || $this->sidebar instanceof Sidebar) {
+            return $this->sidebar;
+        }
+
+        return $this->sidebar->getSidebar();
     }
 
     /**
@@ -200,39 +358,5 @@ abstract class AbstractRoute extends CoreAbstractRoute
         }
 
         return $this->base_url;
-    }
-
-    /**
-     * @throws RouteException
-     */
-    protected function generateSidebar()
-    {
-        $this->sidebar = ee('CP/Sidebar')->make();
-        $active = false;
-        foreach ($this->sidebar_data as $title => $sidebar) {
-            if ($sidebar['path'] != '') {
-
-                $subsHeader = $this->sidebar
-                    ->addHeader(lang($title), $this->url($sidebar['path']));
-            } else {
-
-                $subsHeader = $this->sidebar
-                    ->addHeader(lang($title));
-            }
-            if (isset($sidebar['list']) && is_array($sidebar['list'])) {
-                $subsHeaderList = $subsHeader->addBasicList();
-                foreach ($sidebar['list'] as $title => $url) {
-                    if ($this->active_sidebar == $url && !$active) {
-                        $subsHeaderList->addItem(lang($title), $this->url($url))->isActive();
-                        $active = true;
-                    } else if ($url == $this->getRoutePath() && !$active) {
-                        $subsHeaderList->addItem(lang($title), $this->url($url))->isActive();
-                        $active = true;
-                    } else {
-                        $subsHeaderList->addItem(lang($title), $this->url($url));
-                    }
-                }
-            }
-        }
     }
 }

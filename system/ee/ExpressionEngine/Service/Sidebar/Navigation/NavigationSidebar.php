@@ -150,7 +150,7 @@ class NavigationSidebar extends AbstractSidebar
                 $utility_options = array(
                     'can_access_comm' => ee('CP/URL')->make('utilities'),
                     'can_access_translate' => ee('CP/URL')->make('utilities/translate'),
-                    'can_access_import' => ee('CP/URL')->make('utilities/member-import'),
+                    'can_access_import' => ee('CP/URL')->make('utilities/import-converter'),
                     'can_access_sql_manager' => ee('CP/URL')->make('utilities/sql'),
                     'can_access_data' => ee('CP/URL')->make('utilities/cache')
                 );

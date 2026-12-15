@@ -23,6 +23,8 @@ class NavigationListItem extends ListItem
      */
     protected $addlink;
 
+    protected $addlinkAttibutes;
+
     /**
      * @var bool $divider Whether to display divider element below item
      */
@@ -55,6 +57,9 @@ class NavigationListItem extends ListItem
     public function withAddLink($url)
     {
         $this->addlink = $url;
+
+        // EE7-style callers may supply link attributes as a second argument.
+        $this->addlinkAttibutes = func_num_args() > 1 ? func_get_arg(1) : '';
 
         return $this;
     }
@@ -92,6 +97,7 @@ class NavigationListItem extends ListItem
             'text' => $this->text,
             'url' => $this->url,
             'addlink' => $this->addlink,
+            'addlinkAttibutes' => $this->addlinkAttibutes,
             'divider' => $this->divider,
             'attrs' => $attrs,
             'class' => $class,

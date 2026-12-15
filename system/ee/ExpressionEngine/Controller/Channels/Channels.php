@@ -67,7 +67,7 @@ class Channels extends AbstractChannelsController
 
             $data[] = [
                 'id' => $channel->getId(),
-                'label' => $channel->channel_title,
+                'label' => \htmlspecialchars((string) $channel->channel_title),
                 'href' => $edit_url,
                 'extra' => LD . $channel->channel_name . RD,
                 'selected' => ($highlight_id && $channel->getId() == $highlight_id) or in_array($channel->getId(), $imported_channels),

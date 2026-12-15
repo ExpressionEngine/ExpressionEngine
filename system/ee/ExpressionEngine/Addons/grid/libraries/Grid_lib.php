@@ -1032,6 +1032,7 @@ class Grid_lib
             (isset($column['col_settings'])) ? $column['col_settings'] : array()
         );
 
+        $field_name = $field_name === null ? '' : $field_name;
         $fieldtype_errors = isset($this->error_objects[$field_name])
             ? $this->error_objects[$field_name] : null;
 

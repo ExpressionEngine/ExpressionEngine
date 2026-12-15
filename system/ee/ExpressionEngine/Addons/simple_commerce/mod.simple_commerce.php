@@ -501,7 +501,10 @@ class Simple_commerce
 
         //Get contents of output buffer
         $info = ob_get_contents();
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) {
+            curl_close($ch);
+        }
+        unset($ch);
 
         //End ob and erase contents.
         ob_end_clean();

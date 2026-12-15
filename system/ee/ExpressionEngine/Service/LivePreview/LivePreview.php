@@ -72,7 +72,13 @@ class LivePreview
     }
 
     /**
-     * generate and display the live preview
+     * Generate and display the live preview.
+     *
+     * @param int $channel_id Channel to preview.
+     * @param int|null $entry_id Existing entry to preview, if any.
+     * @param string|null $preview_url Explicit preview URL, if supplied.
+     * @param bool $prefer_system_preview Whether to prefer the Pages or channel preview URL.
+     * @return void
      */
     public function preview($channel_id, $entry_id = null, $preview_url = null, $prefer_system_preview = false)
     {
@@ -141,6 +147,7 @@ class LivePreview
 
         ee()->load->library('template', null, 'TMPL');
 
+        $uri = null;
         $template_id = null;
 
         if (! empty($_POST['pages__pages_uri'])

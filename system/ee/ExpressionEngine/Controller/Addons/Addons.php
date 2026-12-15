@@ -379,13 +379,21 @@ class Addons extends CP_Controller
             if (
                 ! empty($extension)
                 && $extension['installed'] === true
-                && array_key_exists('update', $extension)
+                && version_compare($addon_info->getVersion(), $extension['version'], '>')
             ) {
                 $class = $addon_info->getExtensionClass();
 
                 $class_name = $extension['class'];
-                $Extension = new $class();
-                $Extension->update_extension($extension['version']);
+                $runtimeVersion = isset(ee()->extensions->version_numbers[$class_name])
+                    ? ee()->extensions->version_numbers[$class_name]
+                    : $extension['version'];
+                if (
+                    method_exists($class, 'update_extension')
+                    && version_compare($addon_info->getVersion(), $runtimeVersion, '>')
+                ) {
+                    $Extension = new $class();
+                    $Extension->update_extension($extension['version']);
+                }
                 ee()->extensions->version_numbers[$class_name] = $addon_info->getVersion();
 
                 $model = ee('Model')->get('Extension')
@@ -639,7 +647,7 @@ class Addons extends CP_Controller
      */
     public function remove($addons)
     {
-        if (! ee('Permission')->can('admin_addons')) {
+        if (! ee('Permission')->can('admin_addons') || ee('Request')->method() !== 'POST') {
             show_error(lang('unauthorized_access'), 403);
         }
 

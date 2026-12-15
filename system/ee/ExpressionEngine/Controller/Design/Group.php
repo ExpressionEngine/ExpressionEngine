@@ -473,14 +473,24 @@ class Group extends AbstractDesignController
         ee()->cp->render('settings/form', $vars);
     }
 
+    /**
+     * Remove the named template group from the active site.
+     *
+     * @return void
+     */
     public function remove()
     {
-        if (! ee('Permission')->can('delete_template_groups')) {
+        if (! ee('Permission')->can('delete_template_groups') || ee('Request')->method() !== 'POST') {
             show_error(lang('unauthorized_access'), 403);
         }
 
+        $group_name = ee()->input->post('group_name');
+        if (! is_string($group_name) || $group_name === '') {
+            show_error(lang('group_not_found'));
+        }
+
         $group = ee('Model')->get('TemplateGroup')
-            ->filter('group_name', ee()->input->post('group_name'))
+            ->filter('group_name', $group_name)
             ->filter('site_id', ee()->config->item('site_id'))
             ->first();
 

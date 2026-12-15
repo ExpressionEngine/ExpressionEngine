@@ -10,7 +10,11 @@
 
 namespace ExpressionEngine\Tests\Controllers\Utilities;
 
+use ExpressionEngine\Controller\Utilities\MemberImport;
+use ExpressionEngine\Controller\Utilities\UtilitiesShowErrorException;
 use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/UtilitiesTestHelper.php';
 
 class MemberImportTest extends TestCase
 {
@@ -33,5 +37,84 @@ class MemberImportTest extends TestCase
         sort($controller_methods);
 
         $this->assertEquals(array('createcustomfields', 'doimport', 'index', 'memberimportconfirm', 'processxml', 'validatexml'), $controller_methods);
+    }
+
+    /**
+     * Clear the controller dependencies registered during each permission test.
+     *
+     * @return void
+     */
+    protected function tearDown(): void
+    {
+        ee()->resetMocks();
+        parent::tearDown();
+    }
+
+    /**
+     * Supply every routable import action with its required arguments.
+     *
+     * @return array
+     */
+    public function importActions()
+    {
+        return [
+            'form' => ['index', []],
+            'confirmation' => ['memberImportConfirm', []],
+            'processing' => ['processXml', []],
+            'validation' => ['validateXml', [null]],
+            'import' => ['doImport', []],
+            'custom fields' => ['createCustomFields', []],
+        ];
+    }
+
+    /**
+     * Verify that delegated import access cannot run an import action.
+     *
+     * @dataProvider importActions
+     * @param string $action
+     * @param array $arguments
+     * @return void
+     */
+    public function testDelegatedImporterCannotRunImportActions($action, array $arguments)
+    {
+        $controller = $this->makeController(false);
+
+        $this->expectException(UtilitiesShowErrorException::class);
+        $this->expectExceptionCode(403);
+        $controller->$action(...$arguments);
+    }
+
+    /**
+     * Verify that a Super Admin reaches import confirmation setup.
+     *
+     * @return void
+     */
+    public function testSuperAdminReachesConfirmation()
+    {
+        $controller = $this->makeController(true);
+        $language = $this->getMockBuilder(\stdClass::class)->addMethods(['loadfile'])->getMock();
+        $language->expects($this->once())->method('loadfile')->with('settings')
+            ->willThrowException(new \RuntimeException('Loading confirmation settings'));
+        ee()->setMock('lang', $language);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Loading confirmation settings');
+        $controller->memberImportConfirm();
+    }
+
+    /**
+     * Create the controller with delegated or Super Admin access.
+     *
+     * @param bool $isSuperAdmin
+     * @return MemberImport
+     */
+    private function makeController($isSuperAdmin)
+    {
+        $permissions = $this->getMockBuilder(\stdClass::class)->addMethods(['can', 'isSuperAdmin'])->getMock();
+        $permissions->method('can')->willReturn(true);
+        $permissions->method('isSuperAdmin')->willReturn($isSuperAdmin);
+        ee()->setMock('Permission', $permissions);
+
+        return (new \ReflectionClass(MemberImport::class))->newInstanceWithoutConstructor();
     }
 }

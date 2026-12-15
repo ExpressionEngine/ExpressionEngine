@@ -257,7 +257,10 @@ class Ip_to_nation_mcp
             curl_setopt($ch, CURLOPT_FILE, $out_fh);
             curl_exec($ch);
             $http_status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
+            if (PHP_VERSION_ID < 80000) {
+                curl_close($ch);
+            }
+            unset($ch);
 
             if ($http_status != '200') {
                 $valid_response = false;

@@ -16,7 +16,7 @@ class FieldtypeCompatibility
 {
     use EnumTrait;
 
-    public const TYPES = [
+    const TYPES = [
         'date' => 'Date',
         'file' => 'File',
         'grid' => 'Grid',

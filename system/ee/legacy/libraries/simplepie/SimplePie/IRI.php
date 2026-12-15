@@ -197,8 +197,9 @@ class SimplePie_IRI
             $return = null;
         }
 
-        if ($return === null && isset($this->normalization[$this->scheme][$name])) {
-            return $this->normalization[$this->scheme][$name];
+        $scheme = (string) $this->scheme;
+        if ($return === null && isset($this->normalization[$scheme][$name])) {
+            return $this->normalization[$scheme][$name];
         } else {
             return $return;
         }
@@ -648,22 +649,23 @@ class SimplePie_IRI
 
     protected function scheme_normalization()
     {
-        if (isset($this->normalization[$this->scheme]['iuserinfo']) && $this->iuserinfo === $this->normalization[$this->scheme]['iuserinfo']) {
+        $scheme = (string) $this->scheme;
+        if (isset($this->normalization[$scheme]['iuserinfo']) && $this->iuserinfo === $this->normalization[$scheme]['iuserinfo']) {
             $this->iuserinfo = null;
         }
-        if (isset($this->normalization[$this->scheme]['ihost']) && $this->ihost === $this->normalization[$this->scheme]['ihost']) {
+        if (isset($this->normalization[$scheme]['ihost']) && $this->ihost === $this->normalization[$scheme]['ihost']) {
             $this->ihost = null;
         }
-        if (isset($this->normalization[$this->scheme]['port']) && $this->port === $this->normalization[$this->scheme]['port']) {
+        if (isset($this->normalization[$scheme]['port']) && $this->port === $this->normalization[$scheme]['port']) {
             $this->port = null;
         }
-        if (isset($this->normalization[$this->scheme]['ipath']) && $this->ipath === $this->normalization[$this->scheme]['ipath']) {
+        if (isset($this->normalization[$scheme]['ipath']) && $this->ipath === $this->normalization[$scheme]['ipath']) {
             $this->ipath = '';
         }
-        if (isset($this->normalization[$this->scheme]['iquery']) && $this->iquery === $this->normalization[$this->scheme]['iquery']) {
+        if (isset($this->normalization[$scheme]['iquery']) && $this->iquery === $this->normalization[$scheme]['iquery']) {
             $this->iquery = null;
         }
-        if (isset($this->normalization[$this->scheme]['ifragment']) && $this->ifragment === $this->normalization[$this->scheme]['ifragment']) {
+        if (isset($this->normalization[$scheme]['ifragment']) && $this->ifragment === $this->normalization[$scheme]['ifragment']) {
             $this->ifragment = null;
         }
     }
@@ -1044,10 +1046,11 @@ class SimplePie_IRI
         if (($iauthority = $this->get_iauthority()) !== null) {
             $iri .= '//' . $iauthority;
         }
+        $scheme = (string) $this->scheme;
         if ($this->ipath !== '') {
             $iri .= $this->ipath;
-        } elseif (!empty($this->normalization[$this->scheme]['ipath']) && $iauthority !== null && $iauthority !== '') {
-            $iri .= $this->normalization[$this->scheme]['ipath'];
+        } elseif (!empty($this->normalization[$scheme]['ipath']) && $iauthority !== null && $iauthority !== '') {
+            $iri .= $this->normalization[$scheme]['ipath'];
         }
         if ($this->iquery !== null) {
             $iri .= '?' . $this->iquery;

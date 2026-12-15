@@ -48,8 +48,6 @@ class FileUpdaterTest extends TestCase
             $this->backups_path . 'themes_ee/'
         );
 
-        $this->filesystem->shouldReceive('isWritable')->atLeast()->once();
-
         $this->fileupdater->backupExistingInstallFiles();
 
         // Multiple themes folders, but are the same
@@ -116,19 +114,19 @@ class FileUpdaterTest extends TestCase
 
     public function testVerifyNewFiles()
     {
-        $hash_manifiest = SYSPATH . 'ee/updater/hash-manifest';
-        $exclusions = ['system/ee/installer/updater'];
+        $hash_manifest = SYSPATH . 'ee/updater/hash-manifest';
+        $exclusions = ['system/ee/installer/updater', 'system/eecli.php'];
 
         $this->verifier->shouldReceive('verifyPath')->with(
             SYSPATH . 'ee/',
-            $hash_manifiest,
+            $hash_manifest,
             'system/ee',
             $exclusions
         )->andReturn(true)->once();
 
         $this->verifier->shouldReceive('verifyPath')->with(
-            '/themes/ee',
-            $hash_manifiest,
+            '/themes/ee/',
+            $hash_manifest,
             'themes/ee',
             $exclusions
         )->andReturn(true)->once();
@@ -139,7 +137,7 @@ class FileUpdaterTest extends TestCase
         $this->fileupdater->configs['theme_paths'] = [1 => '/themes/', 2 => '/some/other/site/themes/'];
         $this->verifier->shouldReceive('verifyPath')->with(
             SYSPATH . 'ee/',
-            $hash_manifiest,
+            $hash_manifest,
             'system/ee',
             $exclusions
         )->andReturn(true)->once();
@@ -147,7 +145,7 @@ class FileUpdaterTest extends TestCase
         foreach ($this->fileupdater->configs['theme_paths'] as $theme_path) {
             $this->verifier->shouldReceive('verifyPath')->with(
                 $theme_path . 'ee/',
-                $hash_manifiest,
+                $hash_manifest,
                 'themes/ee',
                 $exclusions
             )->andReturn(true)->once();
@@ -199,6 +197,7 @@ class FileUpdaterTest extends TestCase
         // Destination directory doesn't exist?
         $this->filesystem->shouldReceive('exists')->with($destination)->andReturn(false)->once();
         $this->filesystem->shouldReceive('mkDir')->with($destination, false)->andReturn(true)->once();
+        $this->filesystem->shouldReceive('isDir')->with($source)->andReturn(true)->once();
         $this->filesystem->shouldReceive('getDirectoryContents')->with($source)->andReturn([])->once();
 
         $source = '/themes/ee/';
@@ -206,6 +205,7 @@ class FileUpdaterTest extends TestCase
 
         $this->filesystem->shouldReceive('exists')->with($destination)->andReturn(false)->once();
         $this->filesystem->shouldReceive('mkDir')->with($destination, false)->andReturn(true)->once();
+        $this->filesystem->shouldReceive('isDir')->with($source)->andReturn(true)->once();
         $this->filesystem->shouldReceive('getDirectoryContents')->with($source)->andReturn([])->once();
 
         $this->fileupdater->backupExistingInstallFiles();
@@ -240,6 +240,7 @@ class FileUpdaterTest extends TestCase
         // Should exclude files
         $this->filesystem->shouldReceive('exists')->with($destination)->andReturn(false)->once();
         $this->filesystem->shouldReceive('mkDir')->with($destination, false)->andReturn(true)->once();
+        $this->filesystem->shouldReceive('isDir')->with($source)->andReturn(true)->once();
         $this->filesystem->shouldReceive('getDirectoryContents')->with($source)->andReturn([
             $source . 'index.html',
             $source . 'updater',
@@ -257,6 +258,7 @@ class FileUpdaterTest extends TestCase
         $this->filesystem->shouldReceive('mkDir')->with($destination, false)->andReturn(true)->once();
 
         $file_path = $source . 'index.html';
+        $this->filesystem->shouldReceive('isDir')->with($source)->andReturn(true)->once();
         $this->filesystem->shouldReceive('getDirectoryContents')->with($source)->andReturn([])->once();
 
         $this->fileupdater->backupExistingInstallFiles();
@@ -266,6 +268,7 @@ class FileUpdaterTest extends TestCase
         $destination = $this->backups_path . 'system_ee/';
         $this->filesystem->shouldReceive('exists')->with($destination)->andReturn(false)->once();
         $this->filesystem->shouldReceive('mkDir')->with($destination, false)->andReturn(true)->once();
+        $this->filesystem->shouldReceive('isDir')->with($source)->andReturn(true)->once();
         $this->filesystem->shouldReceive('getDirectoryContents')->with($source)->andReturn([
             $source . 'index.html',
         ])->once();
@@ -338,6 +341,7 @@ class FileUpdaterTest extends TestCase
         $this->filesystem->shouldReceive('isWritable')->with($destination)->andReturn(true)->once();
 
         $file_path = $source . 'index.html';
+        $this->filesystem->shouldReceive('isDir')->with($source)->andReturn(true)->once();
         $this->filesystem->shouldReceive('getDirectoryContents')->with($source)->andReturn([$file_path])->once();
 
         $new_path = str_replace($source, $destination, $file_path);

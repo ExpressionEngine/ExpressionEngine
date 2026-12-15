@@ -37,7 +37,11 @@ class Mcp extends Controller
         if (class_exists($object)) {
             $controller = new $object();
             if ($controller instanceof Controllers\Mcp\AbstractRoute) {
-                return $controller->setAddonName($this->getAddonName())->process($this->id);
+                return $controller
+                    ->setAddonName($this->getAddonName())
+                    ->setRouteNamespace($this->getRouteNamespace())
+                    ->processSidebar()
+                    ->process($this->id);
             }
         }
 
@@ -67,7 +71,10 @@ class Mcp extends Controller
      */
     protected function parseParams(array $params)
     {
-        if (!empty($params['0'])) {
+        $this->action = '';
+        $this->id = '';
+
+        if (isset($params['0']) && $params['0'] !== '') {
             if (!is_numeric($params['0'])) {
                 $this->action = $params['0'];
             } else {
@@ -89,16 +96,27 @@ class Mcp extends Controller
      */
     protected function buildObject($domain)
     {
-        $object = '\\' . $this->getRouteNamespace() . '\\Mcp\\' . Str::studly($domain);
+        $namespace = '\\' . $this->getRouteNamespace();
+        $domain = Str::studly($domain);
 
-        if ($this->action) {
-            $stub = '\\' . Str::studly($this->action);
-            if (class_exists($object . $stub)) {
-                $object = $object . $stub;
-            } else {
-                $this->id = $this->action;
-                $this->action = null;
+        foreach (['\\Mcp\\', '\\ControlPanel\\Routes\\'] as $folder) {
+            $object = $namespace . $folder . $domain;
+
+            if ($this->action !== '') {
+                $nested = $object . '\\' . Str::studly($this->action);
+                if (class_exists($nested)) {
+                    return $nested;
+                }
             }
+
+            if (class_exists($object)) {
+                break;
+            }
+        }
+
+        if ($this->action !== '') {
+            $this->id = $this->action;
+            $this->action = '';
         }
 
         return $object;
