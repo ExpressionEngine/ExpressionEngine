@@ -338,8 +338,32 @@ class EE_TemplateProcessingTest extends TestCase
 
         $reflection->invoke($this->template);
 
-        // Should remove undeclared layout variable tags (opening tags only, as per the method)
-        $this->assertEquals('Contentvalue{/layout:variable}main{/layout:contents}', $this->template->final_template);
+        // Should remove undeclared layout variable tag pairs completely, while excluding {layout:contents} from pair removal
+        $this->assertEquals('Contentmain{/layout:contents}', $this->template->final_template);
+    }
+
+    public function testCleanupLayoutTagsRemovesMultilineAndParameterizedPairs()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $this->template->final_template = "<head>{layout:translations backspace=\"1\"}\n  <link rel=\"alternate\" href=\"{value}\">\n{/layout:translations}{layout:title}</head>";
+
+        $reflection->invoke($this->template);
+
+        $this->assertEquals('<head></head>', $this->template->final_template);
+    }
+
+    public function testCleanupLayoutTagsRemovesSingleTagsAndPreservesNegatedSyntax()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $this->template->final_template = 'Before{layout:undeclared}Middle{layout:keep!}After';
+
+        $reflection->invoke($this->template);
+
+        $this->assertEquals('BeforeMiddle{layout:keep!}After', $this->template->final_template);
     }
 
     public function testCleanupLayoutTagsHandlesNoTags()

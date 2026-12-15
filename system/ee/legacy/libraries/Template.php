@@ -923,7 +923,9 @@ class EE_Template
         // cleanup of leftover/undeclared layout variables
         $final_template = (string) $this->final_template;
         if (strpos($final_template, LD . 'layout:') !== false) {
-            $this->final_template = preg_replace('/' . LD . 'layout:([^!]+?)' . RD . '/', '', $this->final_template);
+            // Remove leftover tag pairs with their contents first so undeclared pairs do not leak their body and closing tag
+            $final_template = preg_replace('/' . LD . 'layout:(?!set\b|contents\b)([^\s' . RD . ':!]+)[^' . RD . ']*' . RD . '.*?' . LD . '\/layout:\1' . RD . '/s', '', $final_template);
+            $this->final_template = preg_replace('/' . LD . 'layout:([^!]+?)' . RD . '/', '', $final_template);
         }
     }
 
