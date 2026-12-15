@@ -342,7 +342,7 @@ context('Channel Layouts: Create/Edit', () => {
     it('keeps unavailable fields in order when moving a field between tabs', function() {
         cy.window().its('EE.publish_layout').then(([publish, date]) => {
             publish.unavailable = {1: {field: 'missing__publish'}}
-            date.unavailable = {1: {field: 'missing__date'}}
+            date.unavailable = {0: {field: 'before'}, 2: {field: 'after'}}
         })
 
         page.get('date_tab').click()
@@ -350,7 +350,66 @@ context('Channel Layouts: Create/Edit', () => {
 
         cy.window().its('EE.publish_layout').should(([publish, date]) => {
             expect(publish.unavailable[2].field).to.equal('missing__publish')
-            expect(date.unavailable[0].field).to.equal('missing__date')
+            expect(date.unavailable).to.deep.equal({0: {field: 'before'}, 1: {field: 'after'}})
+        })
+
+        // Move a second field away so returning Entry Date only reverses its own move.
+        page.get('date_tab').click()
+        page.get('fields').filter(':visible').first().find('.ui-sortable-handle').dragTo(page.$('options_tab'))
+        page.get('publish_tab').click()
+        page.get('fields').filter(':visible').first().find('.ui-sortable-handle').dragTo(page.$('date_tab'))
+
+        cy.window().its('EE.publish_layout').should(([publish, date]) => {
+            expect(publish.unavailable).to.deep.equal({1: {field: 'missing__publish'}})
+            expect(date.fields[0].field).to.equal('entry_date')
+            expect(date.unavailable).to.deep.equal({0: {field: 'before'}, 2: {field: 'after'}})
+        })
+
+        // Return Expiration Date to the top, then put Entry Date back above it.
+        page.get('options_tab').click()
+        page.get('fields').filter(':visible').first().find('.ui-sortable-handle').dragTo(page.$('date_tab'))
+        page.get('fields').filter(':visible').eq(1).find('.ui-sortable-handle').dragTo(page.$('date_tab'))
+
+        cy.window().its('EE.publish_layout.1').should(date => {
+            expect(date.fields.slice(0, 2).map(row => row.field)).to.deep.equal(['entry_date', 'expiration_date'])
+            expect(date.unavailable).to.deep.equal({0: {field: 'before'}, 2: {field: 'after'}})
+        })
+    })
+
+    function dragTitleIntoTab(tab) {
+        page.get('fields').filter(':visible').first().find('.ui-sortable-handle').trigger('mousedown', {which: 1})
+        page.get(tab).trigger('mousemove', {which: 1, force: true}).should('have.class', 'active')
+        cy.get('.tab-open .layout-item__handle').first().trigger('mousemove', {which: 1, force: true})
+        cy.get('.tab-open .drag-placeholder').should('exist')
+    }
+
+    it('shows a hidden tab when Title is dropped between its fields', function() {
+        page.get('hide_options_tab').trigger('click', {force: true}).should('have.class', 'tab-off')
+        page.get('publish_tab').click()
+        dragTitleIntoTab('options_tab')
+        cy.get('.tab-open .drag-placeholder').trigger('mouseup', {force: true})
+
+        page.get('hide_options_tab').should('have.class', 'tab-on')
+        cy.window().its('EE.publish_layout.3').should(options => {
+            expect(options.visible).to.be.true
+            expect(options.fields.map(row => row.field)).to.include('title')
+        })
+    })
+
+    it('moves Title to the receiving tab even if another tab opens before release', function() {
+        cy.window().its('EE.publish_layout.3').then(options => {
+            options.unavailable = {1: {field: 'missing__options'}}
+        })
+
+        dragTitleIntoTab('date_tab')
+        page.get('options_tab').trigger('mousemove', {which: 1, force: true}).should('have.class', 'active')
+        cy.get('#layout-form .tab-wrap > .field-instruct').trigger('mousemove', {which: 1, force: true}).trigger('mouseup', {force: true})
+
+        cy.window().its('EE.publish_layout').should(([publish, date, , options]) => {
+            expect(publish.fields.map(row => row.field)).not.to.include('title')
+            expect(date.fields.map(row => row.field)).to.include('title')
+            expect(options.fields.map(row => row.field)).not.to.include('title')
+            expect(options.unavailable).to.deep.equal({1: {field: 'missing__options'}})
         })
     })
 

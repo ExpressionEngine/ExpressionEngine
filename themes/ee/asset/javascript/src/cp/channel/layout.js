@@ -49,32 +49,88 @@ $(document).ready(function () {
 
 	var spring;
 	var spring_delay = 500;
+	var originalLayouts = new WeakMap();
 
 	function shiftUnavailable(tab, from, offset)
 	{
 		if (!tab.unavailable) return;
 
+		var original = originalLayouts.get(tab);
+		if (!original) {
+			original = { fields: tab.fields.slice(), unavailable: tab.unavailable, removed: new Map() };
+			originalLayouts.set(tab, original);
+		}
+
+		// Remember the last unavailable field before this row. Its index can change
+		// while the row is away, but its order among unavailable fields cannot.
+		var positions = Object.keys(tab.unavailable);
+		var previous = original.removed.get(field);
+		var returning = previous !== undefined && positions[previous] - previous === from;
+		original.removed.delete(field);
+
 		var shifted = {};
-		Object.keys(tab.unavailable).forEach(function(position, i) {
-			// Subtract earlier unavailable fields to compare against the visible row.
+		positions.forEach(function(position, i) {
 			var index = Number(position);
-			shifted[index - i >= from ? index + offset : index] = tab.unavailable[position];
+			var row = index - i;
+			var shift = row > from;
+			if (row === from && offset < 0) {
+				original.removed.set(field, i);
+			}
+			if (row === from && offset > 0) {
+				shift = !returning || i > previous;
+			}
+			shifted[shift ? index + offset : index] = tab.unavailable[position];
 		});
 		tab.unavailable = shifted;
 	}
 
-	function moveField(index)
+	function restoreUnavailable(tab)
 	{
+		var original = originalLayouts.get(tab);
+		if (!original || original.fields.length !== tab.fields.length) return;
+
+		if (tab.fields.every(function(row, i) { return row === original.fields[i]; })) {
+			tab.unavailable = original.unavailable;
+			originalLayouts.delete(tab);
+		}
+	}
+
+	function moveField(item, tab)
+	{
+		var buttons = tabs.find('.tab-bar__tab');
+		var index = 0;
+
+		// A hover can open another tab after the sortable placeholder has landed.
+		if (!tab) {
+			var sheet = item.closest('.tab');
+			// Sortable drops the first item directly onto an empty sheet.
+			if (item.parent().is('.tab')) {
+				item.appendTo(sheet.children('.layout-item-wrapper'));
+			}
+
+			tab = buttons.filter(function() {
+				return sheet.hasClass($(this).attr('rel'));
+			});
+			index = sheet.find('.js-layout-item').index(item);
+		}
+
 		var source = EE.publish_layout[start_tab];
-		var target = EE.publish_layout[getTabIndex()];
+		var target = EE.publish_layout[buttons.index(tab)];
+		if (!target || index < 0 || (source === target && index === start_pos)) return;
 
 		if (source !== target) {
-			shiftUnavailable(source, start_pos + 1, -1);
+			shiftUnavailable(source, start_pos, -1);
 			shiftUnavailable(target, index, 1);
+
+			if (item.find('.field-option-required').length) {
+				tab.find('.tab-off').trigger('click');
+			}
 		}
 
 		source.fields.splice(start_pos, 1);
 		target.fields.splice(index, 0, field);
+		if (source !== target) restoreUnavailable(source);
+		restoreUnavailable(target);
 		field = null;
 	}
 
@@ -102,13 +158,7 @@ $(document).ready(function () {
 					$('div.tab-open .layout-item-wrapper .custom-drag-placeholder').remove();
 				}
 
-				if ($(ui.draggable).has('.field-option-required')) {
-					var tab = $(this).closest('.tab-bar__tab');
-					if ($(tab).find('.tab-off').length > 0) {
-						$(tab).find('.tab-off').trigger('click');
-					}
-				}
-				moveField(0);
+				moveField(ui.draggable, $(this));
 			},
 			over: function(e, ui) {
 				tab = this;
@@ -152,42 +202,14 @@ $(document).ready(function () {
 		items: ".js-layout-item",
 		placeholder: "drag-placeholder",
 		start: function (event, ui) {
-			var fieldIndex = sheets.filter('.tab-open').find('.js-layout-item').index(ui.item[0]);
-
-			//set original position from where item start to move
-			start_pos = ui.item.index();
-
-			// set original tab index
-			var tab_index;
-			$(EE.publish_layout).each(function(index, el) {
-				if (EE.publish_layout[getTabIndex()].id == el.id) {
-					tab_index = index;
-				}
-			});
-
-			start_tab = tab_index;
-			// get field which changing position
-			field = EE.publish_layout[getTabIndex()].fields[fieldIndex];
-			// field = EE.publish_layout[getTabIndex()].fields.splice(fieldIndex, 1)[0];
+			start_tab = getTabIndex();
+			start_pos = $(this).find('.js-layout-item').index(ui.item);
+			field = EE.publish_layout[start_tab].fields[start_pos];
 			ui.placeholder.append('<div class="none"></div>');
 		},
-		receive: function(event, ui) {
-			if (field != null) {
-				moveField(sheets.filter('.tab-open').find('.js-layout-item').index(ui.item[0]));
-			}
-		},
 		stop: function (event, ui) {
-			// check if the item remains in the same place in the same tab where it was
-			if (ui.item.index() == start_pos && EE.publish_layout[start_tab] == EE.publish_layout[getTabIndex()]) {
-				return;
-			}
-
-			if ($('div.tab-open .layout-item-wrapper').children().length == 0 && ui.item.index() != -1) {
-				$('div.tab-open .layout-item-wrapper').remove();
-			}
-
-			if (field != null && EE.publish_layout[start_tab] == EE.publish_layout[getTabIndex()]) {
-				moveField(sheets.filter('.tab-open').find('.js-layout-item').index(ui.item[0]));
+			if (field != null) {
+				moveField(ui.item);
 			}
 
 			start_pos = null;
