@@ -15,6 +15,8 @@ use ExpressionEngine\Library\CP\Table;
 use ExpressionEngine\Model\Channel\Display\DefaultChannelLayout;
 use ExpressionEngine\Controller\Channels\AbstractChannels as AbstractChannelsController;
 use ExpressionEngine\Model\Channel\Channel;
+use ExpressionEngine\Model\Channel\ChannelLayout;
+use ExpressionEngine\Model\Content\Display\LayoutDisplay;
 use ExpressionEngine\Library\Data\Collection;
 
 /**
@@ -159,6 +161,12 @@ class Layouts extends AbstractChannelsController
         ee()->cp->render('channels/layout/index', $vars);
     }
 
+    /**
+     * Display or save a new publish layout for a channel.
+     *
+     * @param int $channel_id
+     * @return void
+     */
     public function create($channel_id)
     {
         ee()->view->left_nav = null;
@@ -197,7 +205,7 @@ class Layouts extends AbstractChannelsController
 
             $channel_layout->field_layout = $field_layout;
         } else {
-            $channel_layout->field_layout = json_decode(ee()->input->post('field_layout'), true);
+            $channel_layout->field_layout = $this->decodeLayout(ee()->input->post('field_layout'));
         }
 
         ee()->load->library('form_validation');
@@ -220,7 +228,9 @@ class Layouts extends AbstractChannelsController
         if (AJAX_REQUEST) {
             ee()->form_validation->run_ajax();
             exit;
-        } elseif (ee()->form_validation->run() !== false) {
+        }
+
+        if (ee()->form_validation->run() !== false) {
             $channel_layout->layout_name = ee()->input->post('layout_name');
 
             $channel_layout->save();
@@ -235,17 +245,21 @@ class Layouts extends AbstractChannelsController
 
             if (ee('Request')->post('submit') == 'save_and_new') {
                 ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/create/' . $channel_id));
-            } elseif (ee()->input->post('submit') == 'save_and_close') {
-                ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/' . $channel_id));
-            } else {
-                ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/edit/' . $channel_layout->getId()));
             }
-        } elseif (ee()->form_validation->errors_exist()) {
-               ee('CP/Alert')->makeInline('layout-form')
-                    ->asIssue()
-                    ->withTitle(lang('create_layout_error'))
-                    ->addToBody(lang('create_layout_error_desc'))
-                    ->now();
+
+            if (ee()->input->post('submit') == 'save_and_close') {
+                ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/' . $channel_id));
+            }
+
+            ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/edit/' . $channel_layout->getId()));
+        }
+
+        if (ee()->form_validation->errors_exist()) {
+            ee('CP/Alert')->makeInline('layout-form')
+                ->asIssue()
+                ->withTitle(lang('create_layout_error'))
+                ->addToBody(lang('create_layout_error_desc'))
+                ->now();
 
             // Error with cloning mode roles?
             if (defined('CLONING_MODE') && CLONING_MODE === true) {
@@ -304,13 +318,19 @@ class Layouts extends AbstractChannelsController
         ee()->view->cp_page_title = lang('create_form_layout');
 
         $this->addJSAlerts();
-        ee()->javascript->set_global('publish_layout', $channel_layout->field_layout);
+        ee()->javascript->set_global('publish_layout', $this->prepareLayoutForJS($channel_layout, $vars['layout']));
         ee()->cp->add_js_script('ui', array('droppable', 'sortable'));
         ee()->cp->add_js_script('file', 'cp/channel/layout');
 
         ee()->cp->render('channels/layout/form', $vars);
     }
 
+    /**
+     * Display or save an existing publish layout.
+     *
+     * @param int $layout_id
+     * @return void
+     */
     public function edit($layout_id)
     {
         ee()->view->left_nav = null;
@@ -352,7 +372,7 @@ class Layouts extends AbstractChannelsController
         $entry->Channel = $channel;
 
         if (ee()->input->post('field_layout')) {
-            $channel_layout->field_layout = json_decode(ee()->input->post('field_layout'), true);
+            $channel_layout->field_layout = $this->decodeLayout(ee()->input->post('field_layout'));
         }
 
         ee()->load->library('form_validation');
@@ -372,7 +392,9 @@ class Layouts extends AbstractChannelsController
         if (AJAX_REQUEST) {
             ee()->form_validation->run_ajax();
             exit;
-        } elseif (ee()->form_validation->run() !== false) {
+        }
+
+        if (ee()->form_validation->run() !== false) {
             $channel_layout->layout_name = ee()->input->post('layout_name');
 
             $roles = ee('Model')->get('Role', ee()->input->post('roles'))
@@ -390,12 +412,16 @@ class Layouts extends AbstractChannelsController
 
             if (ee('Request')->post('submit') == 'save_and_new') {
                 ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/create/' . $channel->getId()));
-            } elseif (ee()->input->post('submit') == 'save_and_close') {
-                ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/' . $channel->getId()));
-            } else {
-                ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/edit/' . $channel_layout->getId()));
             }
-        } elseif (ee()->form_validation->errors_exist()) {
+
+            if (ee()->input->post('submit') == 'save_and_close') {
+                ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/' . $channel->getId()));
+            }
+
+            ee()->functions->redirect(ee('CP/URL')->make('channels/layouts/edit/' . $channel_layout->getId()));
+        }
+
+        if (ee()->form_validation->errors_exist()) {
             ee('CP/Alert')->makeInline('layout-form')
                 ->asIssue()
                 ->withTitle(lang('edit_layout_error'))
@@ -451,7 +477,7 @@ class Layouts extends AbstractChannelsController
         ee()->view->cp_page_title = lang('edit_form_layout');
 
         $this->addJSAlerts();
-        ee()->javascript->set_global('publish_layout', $this->prepareLayoutForJS($channel_layout));
+        ee()->javascript->set_global('publish_layout', $this->prepareLayoutForJS($channel_layout, $vars['layout']));
 
         ee()->cp->add_js_script('ui', array('droppable', 'sortable'));
         ee()->cp->add_js_script('file', 'cp/channel/layout');
@@ -574,54 +600,98 @@ class Layouts extends AbstractChannelsController
             ->defer();
     }
 
-    private function prepareLayoutForJS($channel_layout)
+    /**
+     * Match the editor's tab and field indexes to the rendered layout.
+     *
+     * @param ChannelLayout $channel_layout
+     * @param LayoutDisplay $display
+     * @return array
+     */
+    private function prepareLayoutForJS(ChannelLayout $channel_layout, LayoutDisplay $display)
     {
-        $field_layout = $channel_layout->field_layout;
+        $settings = [];
+        $order = [];
+        $layout = [];
 
-        if (bool_config_item('enable_comments') && $channel_layout->Channel->comment_system_enabled) {
-            $comment_expiration_date = [
-                'field' => 'comment_expiration_date',
-                'visible' => true,
-                'collapsed' => false
-            ];
+        // ChannelLayout::transform() uses the first occurrence of each field.
+        foreach ($channel_layout->field_layout as $section) {
+            if (! isset($section['id'], $section['name'], $section['fields'])) {
+                continue;
+            }
 
-            $allow_comments = [
-                'field' => 'allow_comments',
-                'visible' => true,
-                'collapsed' => false
-            ];
-
-            $has_comment_expiration_date = false;
-            $has_allow_comments = false;
-
-            foreach ($field_layout as $i => $section) {
-                foreach ($section['fields'] as $j => $field_info) {
-                    if ($field_info['field'] == 'comment_expiration_date') {
-                        $has_comment_expiration_date = true;
-
-                        continue;
-                    }
-
-                    if ($field_info['field'] == 'allow_comments') {
-                        $has_allow_comments = true;
-
-                        continue;
-                    }
+            foreach ($section['fields'] as $field) {
+                $name = $field['field'] ?? null;
+                if ($name === null || isset($settings[$name])) {
+                    continue;
                 }
-            }
 
-            // Order matters...
-
-            if (! $has_allow_comments) {
-                $field_layout[0]['fields'][] = $allow_comments;
-            }
-
-            if (! $has_comment_expiration_date) {
-                $field_layout[0]['fields'][] = $comment_expiration_date;
+                $settings[$name] = $field;
+                $order[$section['id']][] = $name;
             }
         }
 
-        return $field_layout;
+        foreach ($display->getTabs() as $tab) {
+            $section = [
+                'id' => $tab->id,
+                'name' => $tab->title,
+                'visible' => $tab->isVisible(),
+                'fields' => []
+            ];
+
+            foreach ($tab->getFields() as $field) {
+                $name = $field->getName();
+                $section['fields'][] = $settings[$name] ?? [
+                    'field' => $name,
+                    'visible' => $field->isVisible(),
+                    'collapsed' => $field->isCollapsed(),
+                    'width' => $field->getWidth()
+                ];
+                unset($settings[$name]);
+            }
+
+            // Keep temporarily unavailable fields out of the drag indexes.
+            foreach ($order[$tab->id] ?? [] as $index => $name) {
+                if (isset($settings[$name])) {
+                    $section['unavailable'][$index] = $settings[$name];
+                }
+            }
+
+            $layout[] = $section;
+        }
+
+        return $layout;
+    }
+
+    /**
+     * Restore unavailable fields to their saved positions after editing.
+     *
+     * @param string $json
+     * @return array
+     */
+    private function decodeLayout($json)
+    {
+        $layout = json_decode($json, true);
+        if (! is_array($layout)) {
+            show_error(lang('form_validation_error'), 400);
+        }
+
+        foreach ($layout as $index => $tab) {
+            if (! is_array($tab['fields'] ?? null) || ! is_array($tab['unavailable'] ?? [])) {
+                show_error(lang('form_validation_error'), 400);
+            }
+
+            foreach ($tab['unavailable'] ?? [] as $position => $field) {
+                if (! is_int($position) || ! isset($field['field'])) {
+                    show_error(lang('form_validation_error'), 400);
+                }
+
+                array_splice($layout[$index]['fields'], $position, 0, [$field]);
+            }
+
+            unset($layout[$index]['unavailable']);
+        }
+
+        return $layout;
     }
 }
 
