@@ -197,6 +197,8 @@ If you made these changes, please accept the modifications on the Control Panel 
 
     'error_tag_module_processing' => 'The following tag cannot be processed:',
 
+    'error_tag_pair_pcre' => 'A PCRE error occurred while parsing a tag pair in your template. Please review the template for complex or deeply nested tags around this field.',
+
     'error_tag_syntax' => 'The following tag has a syntax error:',
 
     'layout_contents_reserved' => 'The name "contents" is reserved for the template data and cannot be used as a layout variable (i.e. {layout:set name="contents"} or {layout="foo/bar" contents=""}).',
