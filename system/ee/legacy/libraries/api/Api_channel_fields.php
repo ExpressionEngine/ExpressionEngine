@@ -1474,7 +1474,31 @@ class Api_channel_fields extends Api
 
             $modifier = '';
 
-            if (preg_match("/" . LD . "{$field_name}((?::\S+)?)(\s.*?)?" . RD . "(.*?)" . LD . '\/' . "{$field_name}\\1" . RD . "/s", $tagdata, $matches, 0, $offset)) {
+            $match_result = preg_match("/" . LD . "{$field_name}((?::\S+)?)(\s(?:[^" . LD . RD . "]|" . LD . "[^" . LD . RD . "]*" . RD . ")*)?" . RD . "(.*?)" . LD . '\/' . "{$field_name}\\1" . RD . "/s", $tagdata, $matches, 0, $offset);
+
+            if ($match_result === false) {
+                $pcre_error = preg_last_error_msg();
+                log_message('error', "get_pair_field() PCRE error for {{$field_name}}: {$pcre_error}");
+
+                if (
+                    ee()->config->item('debug') == 2
+                    or (ee()->config->item('debug') == 1 && ee('Permission')->isSuperAdmin())
+                ) {
+                    $safe_field = htmlentities($field_name, ENT_QUOTES, 'UTF-8');
+                    $safe_pcre_error = htmlentities($pcre_error, ENT_QUOTES, 'UTF-8');
+                    $error = lang('error_tag_pair_pcre') . "\n\n";
+                    $error .= '<strong>Tag Pair:</strong> {' . $safe_field . '} (' . $safe_pcre_error . ')';
+                } else {
+                    $error = lang('generic_fatal_error');
+                }
+
+                ee()->output->set_status_header(500);
+                ee()->output->fatal_error(nl2br($error));
+
+                exit;
+            }
+
+            if ($match_result) {
                 $chunk = $matches[0];
                 $modifier = $matches[1];
                 $params = $matches[2];
