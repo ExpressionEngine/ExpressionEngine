@@ -609,6 +609,7 @@ class Layouts extends AbstractChannelsController
      */
     private function prepareLayoutForJS(ChannelLayout $channel_layout, LayoutDisplay $display)
     {
+        $sections = [];
         $settings = [];
         $order = [];
         $layout = [];
@@ -619,6 +620,7 @@ class Layouts extends AbstractChannelsController
                 continue;
             }
 
+            $sections[$section['id']] = $section;
             foreach ($section['fields'] as $field) {
                 $name = $field['field'] ?? null;
                 if ($name === null || isset($settings[$name])) {
@@ -636,7 +638,10 @@ class Layouts extends AbstractChannelsController
                 'name' => $tab->title,
                 'visible' => $tab->isVisible(),
                 'fields' => []
-            ];
+            ] + ($sections[$tab->id] ?? []);
+
+            // Keep custom tab settings, but always rebuild unavailable field positions.
+            unset($section['unavailable']);
 
             foreach ($tab->getFields() as $field) {
                 $name = $field->getName();

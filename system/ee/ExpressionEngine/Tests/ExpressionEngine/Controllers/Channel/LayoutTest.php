@@ -109,6 +109,24 @@ class LayoutTest extends TestCase
         $this->assertSame([$comments], $saved[1]['fields']);
     }
 
+    public function testSavingPreservesCustomTabSettings()
+    {
+        $tab = [
+            'id' => 'options',
+            'name' => 'Options',
+            'visible' => true,
+            'fields' => [],
+            'addon_settings' => ['color' => 'blue']
+        ];
+        $layout = new ChannelLayout();
+        $layout->field_layout = [$tab + ['unavailable' => [['field' => 'stale']]]];
+
+        $editor = $this->callLayoutMethod('prepareLayoutForJS', $layout, $layout->transform([]));
+        $saved = $this->callLayoutMethod('decodeLayout', json_encode($editor));
+
+        $this->assertSame($tab, $saved[0]);
+    }
+
     /**
      * Exercise the layout conversion without booting a control panel request.
      *

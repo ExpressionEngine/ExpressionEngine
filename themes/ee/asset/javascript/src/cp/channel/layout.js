@@ -51,15 +51,21 @@ $(document).ready(function () {
 	var spring_delay = 500;
 	var originalLayouts = new WeakMap();
 
+	function rememberLayout(tab)
+	{
+		if (!tab.unavailable || originalLayouts.has(tab)) return;
+
+		originalLayouts.set(tab, {
+			fields: tab.fields.slice(),
+			unavailable: tab.unavailable,
+			removed: new Map()
+		});
+	}
+
 	function shiftUnavailable(tab, from, offset)
 	{
-		if (!tab.unavailable) return;
-
 		var original = originalLayouts.get(tab);
-		if (!original) {
-			original = { fields: tab.fields.slice(), unavailable: tab.unavailable, removed: new Map() };
-			originalLayouts.set(tab, original);
-		}
+		if (!original) return;
 
 		// Remember the last unavailable field before this row. Its index can change
 		// while the row is away, but its order among unavailable fields cannot.
@@ -118,7 +124,10 @@ $(document).ready(function () {
 		var target = EE.publish_layout[buttons.index(tab)];
 		if (!target || index < 0 || (source === target && index === start_pos)) return;
 
+		// The first move may reorder fields within the same tab.
+		rememberLayout(source);
 		if (source !== target) {
+			rememberLayout(target);
 			shiftUnavailable(source, start_pos, -1);
 			shiftUnavailable(target, index, 1);
 

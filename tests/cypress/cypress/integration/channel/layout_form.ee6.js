@@ -384,6 +384,8 @@ context('Channel Layouts: Create/Edit', () => {
     }
 
     it('shows a hidden tab when Title is dropped between its fields', function() {
+        // Wait for the layout editor to bind its tab handlers before the first click.
+        page.get('options_tab').should('have.class', 'ui-droppable')
         page.get('hide_options_tab').trigger('click', {force: true}).should('have.class', 'tab-off')
         page.get('publish_tab').click()
         dragTitleIntoTab('options_tab')
@@ -426,4 +428,96 @@ context('Channel Layouts: Create/Edit', () => {
         page.get('fields').filter(':visible').eq(0).find('.field-option-required').should('exist')
     })
 
+})
+
+context('Channel Layouts: Saving and reopening layouts', () => {
+    const saveButton = '.form-btns-top [value="save"]'
+
+    beforeEach(function() {
+        cy.task('db:seed')
+        cy.authVisit('admin.php?/cp/channels/layouts/create/1')
+        page.get('member_groups').first().check()
+        page.get('layout_name').clear().type('Default').blur()
+        cy.intercept('POST', '**/cp/channels/layouts/**', req => {
+            if (!req.headers['x-requested-with']) {
+                req.alias = 'saveLayout'
+            }
+        })
+    })
+
+    function saveLayout() {
+        cy.get(saveButton).click()
+        cy.wait('@saveLayout')
+        cy.url().should('include', '/layouts/edit/')
+    }
+
+    it('validates the layout name when a tab contains encoded quotes', function() {
+        page.get('add_tab_button').click()
+        page.get('add_tab_modal_tab_name').type('My &quot;Notes&quot;')
+        cy.get('.modal-add-new-tab button.button').click()
+        saveLayout()
+
+        page.get('tabs').last().should('contain.text', 'My "Notes"')
+        cy.intercept('POST', '**/cp/channels/layouts/edit/**').as('validateName')
+        page.get('layout_name').type(' updated').blur()
+        cy.wait('@validateName').its('response.body').should('deep.equal', ['success'])
+        cy.get(saveButton).should('be.enabled')
+    })
+
+    describe('With Sticky disabled between Channel and Status', function() {
+        const originalOrder = ['channel_id', 'sticky', 'status', 'author_id', 'allow_comments']
+        const sticky = {field: 'sticky', visible: false, collapsed: true, width: 50}
+
+        beforeEach(function() {
+            cy.window().its('EE.publish_layout').then(tabs => {
+                const options = tabs.find(tab => tab.id === 'options')
+                options.fields = options.fields.filter(row => row.field !== 'sticky')
+                options.fields.splice(1, 0, sticky)
+            })
+            saveLayout()
+            cy.task('db:query', "UPDATE exp_channels SET sticky_enabled = 'n' WHERE channel_id = 1")
+            cy.reload()
+            page.get('options_tab').click()
+            cy.get('.tab-open').should('not.contain.text', '(sticky)')
+        })
+
+        function moveToTop(field, tab) {
+            cy.get('.tab-open').contains('.layout-item', '(' + field + ')')
+                .find('.ui-sortable-handle').dragTo(page.selectors[tab])
+            page.get(tab).should('have.class', 'active')
+            page.get('fields').filter(':visible').first().should('contain.text', '(' + field + ')')
+        }
+
+        function saveAndReopenWithSticky() {
+            saveLayout()
+            cy.task('db:query', "UPDATE exp_channels SET sticky_enabled = 'y' WHERE channel_id = 1")
+            cy.reload()
+            return cy.window().its('EE.publish_layout').then(tabs => {
+                const options = tabs.find(tab => tab.id === 'options')
+                expect(options.fields[1]).to.include(sticky)
+                return options.fields.map(row => row.field)
+            })
+        }
+
+        it('keeps the original order when Channel is moved away and back', function() {
+            moveToTop('channel_id', 'date_tab')
+            moveToTop('channel_id', 'options_tab')
+            saveAndReopenWithSticky().should('deep.equal', originalOrder)
+        })
+
+        it('restores the original order even when the first move is within Options', function() {
+            moveToTop('status', 'options_tab')
+            moveToTop('channel_id', 'date_tab')
+            moveToTop('channel_id', 'options_tab')
+            saveAndReopenWithSticky().should('deep.equal', originalOrder)
+        })
+
+        it('saves a move of Status to Date without moving Sticky', function() {
+            moveToTop('status', 'date_tab')
+            saveAndReopenWithSticky().should('not.include', 'status')
+            cy.window().its('EE.publish_layout').then(tabs => {
+                expect(tabs.find(tab => tab.id === 'date').fields[0].field).to.equal('status')
+            })
+        })
+    })
 })
