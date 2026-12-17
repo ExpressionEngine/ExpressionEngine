@@ -1,6 +1,18 @@
 <?php
 
-namespace ExpressionEngine\Tests\Service\Addon;
+namespace {
+    if (! class_exists('Example_with_updater_ext')) {
+        class Example_with_updater_ext
+        {
+            public function update_extension($current = '')
+            {
+                return true;
+            }
+        }
+    }
+}
+
+namespace ExpressionEngine\Tests\Service\Addon {
 
 use ExpressionEngine\Library\Data\Collection;
 use ExpressionEngine\Model\Addon\Extension;
@@ -15,6 +27,7 @@ class InstallerHooksTest extends TestCase
 {
     private $rows = [];
     private $savedPriorities = [];
+    private $extensionClass = 'Example_ext';
     private $installer;
 
     /**
@@ -27,8 +40,14 @@ class InstallerHooksTest extends TestCase
         parent::setUp();
         $this->rows = [];
         $this->savedPriorities = [];
+        $this->extensionClass = 'Example_ext';
         $query = $this->createMock(Builder::class);
-        $query->method('filter')->with('class', 'Example_ext')->willReturnSelf();
+        $query->method('filter')->willReturnCallback(function ($field, $value) use ($query) {
+            $this->assertSame('class', $field);
+            $this->assertSame($this->extensionClass, $value);
+
+            return $query;
+        });
         $query->method('order')->willReturnSelf();
         $query->method('all')->willReturnCallback(function () {
             return new Collection($this->rows);
@@ -57,7 +76,9 @@ class InstallerHooksTest extends TestCase
             ->onlyMethods(['getExtensionClass', 'getModuleClass', 'hasExtension'])
             ->addMethods(['getVersion'])->getMock();
         $addon->method('hasExtension')->willReturn(true);
-        $addon->method('getExtensionClass')->willReturn('Example_ext');
+        $addon->method('getExtensionClass')->willReturnCallback(function () {
+            return $this->extensionClass;
+        });
         $addon->method('getVersion')->willReturn('2.0');
 
         $factory = $this->createMock(Factory::class);
@@ -186,13 +207,46 @@ class InstallerHooksTest extends TestCase
     }
 
     /**
+     * Rename an unmatched row on the same (hook, priority) slot in place when the
+     * extension has no update_extension() handler, while preserving installed state.
+     *
+     * @return void
+     */
+    public function testUpdateRenamesMethodOnOccupiedPriorityWhenExtensionHasNoUpdater()
+    {
+        $this->declareMethods([75 => 'oldName']);
+        $this->installer->activate_extension();
+        $old = $this->rows[0];
+        $old->settings = ['custom'];
+        $old->enabled = false;
+        $old->version = '1.0';
+
+        $this->declareMethods([75 => 'newName', 25 => 'added']);
+        $this->installer->methods[] = ['hook' => 'member_register_end'];
+
+        $this->assertTrue($this->installer->update('1.0'));
+        $this->assertTrue($this->installer->update('1.0'));
+
+        $this->assertCount(3, $this->rows);
+        $this->assertSame($old, $this->rows[0]);
+        $this->assertSame(['newName', 'added', 'member_register_end'], array_column($this->rows, 'method'));
+        $this->assertSame([75, 25, 10], array_column($this->rows, 'priority'));
+        foreach ($this->rows as $row) {
+            $this->assertSame(['custom'], $row->settings);
+            $this->assertFalse($row->enabled);
+            $this->assertSame('1.0', $row->version);
+        }
+    }
+
+    /**
      * Leave an occupied (hook, priority) slot untouched for the extension's updater
-     * while registering newly declared hooks on free priorities.
+     * when update_extension() exists, while registering newly declared hooks on free priorities.
      *
      * @return void
      */
     public function testUpdateLeavesOccupiedPriorityForExtensionUpdaterAndRegistersFreeHooks()
     {
+        $this->extensionClass = 'Example_with_updater_ext';
         $this->declareMethods([75 => 'oldName']);
         $this->installer->activate_extension();
         $old = $this->rows[0];
@@ -238,32 +292,86 @@ class InstallerHooksTest extends TestCase
     }
 
     /**
-     * Do not re-run a subclass's overridden activate_extension() during update().
+     * Keep invoking a subclass's overridden activate_extension() during update()
+     * so subclasses that dynamically populate $this->methods continue to work.
      *
      * @return void
      */
-    public function testUpdateDoesNotReinvokeOverriddenActivateExtension()
+    public function testUpdateInvokesOverriddenActivateExtension()
     {
         $installer = new class(['mode' => 'compact']) extends Installer {
             public $activateCalls = 0;
+            public $dynamicMethods = [];
 
             public function activate_extension()
             {
                 $this->activateCalls++;
+                $this->methods = $this->dynamicMethods;
 
                 return parent::activate_extension();
             }
         };
 
-        $installer->methods = [['hook' => 'sessions_end']];
+        $installer->dynamicMethods = [['hook' => 'sessions_end']];
         $installer->activate_extension();
         $this->assertSame(1, $installer->activateCalls);
+        $this->rows[0]->enabled = false;
+        $this->rows[0]->version = '1.0';
 
-        $installer->methods = [['hook' => 'sessions_end'], ['hook' => 'member_register_end']];
+        $installer->dynamicMethods = [['hook' => 'sessions_end'], ['hook' => 'member_register_end']];
         $this->assertTrue($installer->update('1.0'));
 
-        $this->assertSame(1, $installer->activateCalls);
+        $this->assertSame(2, $installer->activateCalls);
         $this->assertCount(2, $this->rows);
+        $this->assertFalse($this->rows[0]->enabled);
+        $this->assertFalse($this->rows[1]->enabled);
+        $this->assertSame('1.0', $this->rows[1]->version);
+    }
+
+    /**
+     * Defer colliding move targets before applying dependent moves so no two rows
+     * end up sharing the same (hook, priority) slot.
+     *
+     * @return void
+     */
+    public function testMoveToMoveTargetCollisionDefersDependentMoveWithoutOverlapping()
+    {
+        $this->declareMethods([5 => 'first', 10 => 'second', 15 => 'third']);
+        $this->installer->activate_extension();
+        $installed = $this->rows;
+
+        $this->installer->methods = [
+            ['hook' => 'sessions_end', 'method' => 'first', 'priority' => 20],
+            ['hook' => 'sessions_end', 'method' => 'third', 'priority' => 10],
+            ['hook' => 'sessions_end', 'method' => 'second', 'priority' => 20],
+        ];
+        $this->assertTrue($this->installer->update('1.0'));
+
+        $this->assertSame($installed, $this->rows);
+        $this->assertSame(['first', 'second', 'third'], array_column($installed, 'method'));
+        $this->assertSame([20, 10, 15], array_column($installed, 'priority'));
+    }
+
+    /**
+     * Prefer saved settings from an enabled row when the first installed row is disabled.
+     *
+     * @return void
+     */
+    public function testNewHookPrefersEnabledRowSettingsOverDisabledFirstRow()
+    {
+        $this->installer->methods = [
+            ['hook' => 'sessions_end', 'enabled' => false],
+            ['hook' => 'member_register_end', 'enabled' => true],
+        ];
+        $this->installer->activate_extension();
+        $this->rows[0]->settings = ['mode' => 'stale'];
+        $this->rows[1]->settings = ['mode' => 'saved'];
+
+        $this->installer->methods[] = ['hook' => 'cp_custom_menu'];
+        $this->assertTrue($this->installer->update('1.0'));
+
+        $this->assertCount(3, $this->rows);
+        $this->assertSame(['mode' => 'saved'], $this->rows[2]->settings);
     }
 
     /**
@@ -299,4 +407,6 @@ class InstallerHooksTest extends TestCase
             $this->installer->methods[] = ['hook' => 'sessions_end', 'method' => $method, 'priority' => $priority];
         }
     }
+}
+
 }

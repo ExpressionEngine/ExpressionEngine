@@ -190,19 +190,29 @@ class CommandAddonsUpdate extends Cli
         $installedHooks = $query->all();
         $installedExtension = $installedHooks->first();
 
-        if (! $installedExtension) {
+        if (! $installedExtension || ! version_compare($version, $installedExtension->version, '>')) {
             return;
         }
 
         $wasDisabled = ! in_array(true, $installedHooks->pluck('enabled'), true);
+        $class = $addon->getExtensionClass();
+        $runtimeVersion = ee()->extensions->version_numbers[$extensionClass] ?? $installedExtension->version;
 
-        try {
-            $class = $addon->getExtensionClass();
-            $updater = new $class();
-            $updater->update_extension($installedExtension->version);
-        } finally {
-            if ($wasDisabled) {
-                ee('db')->where('class', $extensionClass)->update('extensions', ['enabled' => 'n']);
+        if (
+            method_exists($class, 'update_extension')
+            && version_compare($version, $runtimeVersion, '>')
+        ) {
+            $updateFromVersion = version_compare($runtimeVersion, $installedExtension->version, '>')
+                ? $runtimeVersion
+                : $installedExtension->version;
+
+            try {
+                $updater = new $class($installedExtension->settings);
+                $updater->update_extension($updateFromVersion);
+            } finally {
+                if ($wasDisabled) {
+                    ee('db')->where('class', $extensionClass)->update('extensions', ['enabled' => 'n']);
+                }
             }
         }
 

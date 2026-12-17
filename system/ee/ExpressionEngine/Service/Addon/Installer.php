@@ -96,7 +96,8 @@ class Installer
             }
         }
 
-        $this->registerExtensionHooks();
+        // Run the ext updater
+        $this->activate_extension();
 
         ee('Migration')->migrateAllByType($this->shortname);
 
@@ -155,7 +156,7 @@ class Installer
      *
      * @return bool Whether the add-on provides an extension.
      */
-    private function registerExtensionHooks()
+    protected function registerExtensionHooks()
     {
         if (! $this->addon->hasExtension()) {
             return false;
@@ -225,9 +226,46 @@ class Installer
             }
         }
 
-        // Unmatched installed rows stay put; defer any move targeting an occupied (hook, priority) slot.
+        // Pass 3: When the extension has no update_extension() handler, update unmatched rows
+        // occupying a newly declared (hook, priority) slot in place so renamed methods still take effect.
+        $renames = [];
+        if (! method_exists($class, 'update_extension')) {
+            $remainingInserts = [];
+            foreach ($inserts as $decl) {
+                $renamed = null;
+                foreach ($unmatched as $key => $row) {
+                    if ($row->hook === $decl['hook'] && (int) $row->priority === $decl['priority']) {
+                        $renamed = $row;
+                        unset($unmatched[$key]);
+                        break;
+                    }
+                }
+
+                if ($renamed) {
+                    $renames[] = ['row' => $renamed, 'method' => $decl['method']];
+                    $occupied[$renamed->hook][(int) $renamed->priority] = true;
+                } else {
+                    $remainingInserts[] = $decl;
+                }
+            }
+            $inserts = $remainingInserts;
+        }
+
+        // Unmatched installed rows stay put; defer any move targeting an occupied (hook, priority) slot
+        // or colliding with another move targeting the same slot.
         foreach ($unmatched as $row) {
             $occupied[$row->hook][(int) $row->priority] = true;
+        }
+
+        $moveTargets = [];
+        foreach ($moves as $key => $move) {
+            $row = $move['row'];
+            if (isset($moveTargets[$row->hook][$move['priority']])) {
+                $occupied[$row->hook][(int) $row->priority] = true;
+                unset($moves[$key]);
+                continue;
+            }
+            $moveTargets[$row->hook][$move['priority']] = true;
         }
 
         do {
@@ -242,6 +280,12 @@ class Installer
             }
         } while ($blocked);
 
+        foreach ($renames as $rename) {
+            $row = $rename['row'];
+            $row->method = $rename['method'];
+            $row->save();
+        }
+
         foreach ($moves as $move) {
             $row = $move['row'];
             if (isset($occupied[$row->hook][$move['priority']])) {
@@ -254,10 +298,20 @@ class Installer
         }
 
         $defaultSettings = $this->settings;
-        if ($firstInstalled) {
-            $rawSettings = $firstInstalled->getRawProperty('settings');
+        $settingsSource = $firstInstalled;
+        foreach ($installed as $row) {
+            if ($row->enabled) {
+                $rawRowSettings = $row->getRawProperty('settings');
+                if ($rawRowSettings !== null && $rawRowSettings !== '') {
+                    $settingsSource = $row;
+                    break;
+                }
+            }
+        }
+        if ($settingsSource) {
+            $rawSettings = $settingsSource->getRawProperty('settings');
             if ($rawSettings !== null && $rawSettings !== '') {
-                $installedSettings = $firstInstalled->settings;
+                $installedSettings = $settingsSource->settings;
                 if ($installedSettings !== false) {
                     $defaultSettings = $installedSettings;
                 }

@@ -76,6 +76,59 @@ namespace {
             }
         }
     }
+
+    if (! class_exists('Cp_failing_module_fixture_upd')) {
+        class Cp_failing_module_fixture_upd extends \ExpressionEngine\Service\Addon\Installer
+        {
+            public function update($current = '')
+            {
+                return false;
+            }
+        }
+    }
+
+    if (! class_exists('Cp_failing_module_fixture_ext')) {
+        class Cp_failing_module_fixture_ext extends \ExpressionEngine\Service\Addon\Extension
+        {
+            protected $addon_name = 'cp_failing_module_fixture';
+
+            public function __construct($settings)
+            {
+            }
+        }
+    }
+
+    if (! class_exists('Cp_required_settings_fixture_upd')) {
+        class Cp_required_settings_fixture_upd extends \ExpressionEngine\Service\Addon\Installer
+        {
+            public $methods = [
+                ['hook' => 'sessions_end'],
+                ['hook' => 'member_register_end'],
+            ];
+        }
+    }
+
+    if (! class_exists('Cp_required_settings_fixture_ext')) {
+        class Cp_required_settings_fixture_ext
+        {
+            public static $receivedSettings = [];
+            public static $updateCalls = [];
+            public $settings;
+
+            public function __construct($settings)
+            {
+                $this->settings = $settings;
+                self::$receivedSettings[] = $settings;
+            }
+
+            public function update_extension($current = '')
+            {
+                self::$updateCalls[] = $current;
+
+                return true;
+            }
+        }
+    }
 }
 
 namespace ExpressionEngine\Controller\Addons {
@@ -357,6 +410,112 @@ class AddonsTest extends TestCase
     }
 
     /**
+     * Keep a disabled extension disabled even if update_extension() re-enables rows.
+     *
+     * @return void
+     */
+    public function testUpdatePreservesDisabledStateWhenExtensionUpdaterReenablesHooks()
+    {
+        \Cp_upgrade_fixture_ext::$updateCalls = [];
+        $events = [];
+        $rowsRef = [];
+        \Cp_upgrade_fixture_ext::$onUpdate = function ($current) use (&$events, &$rowsRef) {
+            $events[] = 'update_extension:' . $current;
+            foreach ($rowsRef as $row) {
+                $row->enabled = true;
+            }
+        };
+
+        try {
+            $result = $this->runControlPanelUpgrade(
+                'cp_upgrade_fixture',
+                'Cp_upgrade_fixture_upd',
+                'Cp_upgrade_fixture_ext',
+                $events,
+                [],
+                'y',
+                $rowsRef
+            );
+        } finally {
+            \Cp_upgrade_fixture_ext::$onUpdate = null;
+        }
+
+        $this->assertSame(['1.0'], \Cp_upgrade_fixture_ext::$updateCalls);
+        $this->assertFalse($result['savedRows'][1]['enabled']);
+        $this->assertFalse($result['savedRows'][2]['enabled']);
+        $this->assertSame('2.0', $result['savedRows'][1]['version']);
+        $this->assertSame('2.0', $result['savedRows'][2]['version']);
+    }
+
+    /**
+     * Pass saved extension settings to the extension constructor when running update_extension().
+     *
+     * @return void
+     */
+    public function testUpdatePassesSavedSettingsToExtensionConstructor()
+    {
+        \Cp_required_settings_fixture_ext::$receivedSettings = [];
+        \Cp_required_settings_fixture_ext::$updateCalls = [];
+        $events = [];
+
+        $result = $this->runControlPanelUpgrade(
+            'cp_required_settings_fixture',
+            'Cp_required_settings_fixture_upd',
+            'Cp_required_settings_fixture_ext',
+            $events
+        );
+
+        $this->assertSame(['1.0'], \Cp_required_settings_fixture_ext::$updateCalls);
+        $this->assertSame([['mode' => 'saved'], ['mode' => 'saved']], \Cp_required_settings_fixture_ext::$receivedSettings);
+        $this->assertSame('2.0', $result['savedRows'][1]['version']);
+        $this->assertSame('2.0', $result['savedRows'][2]['version']);
+    }
+
+    /**
+     * Still update installed extensions during an explicit CP add-on upgrade when
+     * allow_extensions is disabled in config.
+     *
+     * @return void
+     */
+    public function testUpdateAdvancesExtensionWhenAllowExtensionsIsDisabled()
+    {
+        $events = [];
+        $result = $this->runControlPanelUpgrade(
+            'cp_simple_fixture',
+            'Cp_simple_fixture_upd',
+            'Cp_simple_fixture_ext',
+            $events,
+            [],
+            'n'
+        );
+
+        $this->assertSame('2.0', $result['moduleSavedVersion']);
+        $this->assertSame('2.0', $result['savedRows'][1]['version']);
+        $this->assertSame('2.0', $result['savedRows'][2]['version']);
+    }
+
+    /**
+     * Do not bump a simple extension's version or show a success alert when the
+     * module's updater returns false.
+     *
+     * @return void
+     */
+    public function testUpdateDoesNotBumpSimpleExtensionOrShowAlertWhenModuleUpdateFails()
+    {
+        $events = [];
+        $result = $this->runControlPanelUpgrade(
+            'cp_failing_module_fixture',
+            'Cp_failing_module_fixture_upd',
+            'Cp_failing_module_fixture_ext',
+            $events
+        );
+
+        $this->assertSame('1.0', $result['moduleSavedVersion']);
+        $this->assertSame('1.0', $result['savedRows'][1]['version']);
+        $this->assertSame(0, $result['alertCount']);
+    }
+
+    /**
      * Run Addons::update() for a module+extension fixture from 1.0 to 2.0 while tracking
      * persisted row snapshots strictly inside save().
      *
@@ -365,6 +524,8 @@ class AddonsTest extends TestCase
      * @param string $extensionClass
      * @param array $events
      * @param array $initialVersionNumbers
+     * @param string $allowExtensions
+     * @param array|null $rowsRef
      * @return array
      */
     private function runControlPanelUpgrade(
@@ -372,7 +533,9 @@ class AddonsTest extends TestCase
         $installerClass,
         $extensionClass,
         array &$events,
-        array $initialVersionNumbers = []
+        array $initialVersionNumbers = [],
+        $allowExtensions = 'y',
+        &$rowsRef = null
     ) {
         $this->mockAdminAddonPermission(true);
         $this->mockRequestMethod('POST');
@@ -388,7 +551,7 @@ class AddonsTest extends TestCase
             ];
         };
 
-        $makeExtensionRow = function (array $attributes, $alreadyPersisted = false) use (&$extensionRows, &$savedRows, &$events, $snapshotRow) {
+        $makeExtensionRow = function (array $attributes, $alreadyPersisted = false) use (&$extensionRows, &$rowsRef, &$savedRows, &$events, $snapshotRow) {
             $row = $this->getMockBuilder(Extension::class)->onlyMethods(['save', 'delete'])->getMock();
             $row->expects($this->never())->method('delete');
             $row->setId(count($extensionRows) + 1);
@@ -403,6 +566,9 @@ class AddonsTest extends TestCase
                 $savedRows[$row->extension_id] = $snapshotRow($row);
             }
             $extensionRows[] = $row;
+            if (is_array($rowsRef)) {
+                $rowsRef[] = $row;
+            }
 
             return $row;
         };
@@ -503,12 +669,16 @@ class AddonsTest extends TestCase
         $jumpMenu = $this->getMockBuilder(stdClass::class)->addMethods(['clearAllCaches'])->getMock();
         ee()->setMock('CP/JumpMenu', $jumpMenu);
 
+        $alertCount = 0;
         $alert = $this->getMockBuilder(stdClass::class)
             ->addMethods(['asSuccess', 'withTitle', 'addToBody', 'defer'])
             ->getMock();
         $alert->method('asSuccess')->willReturnSelf();
         $alert->method('withTitle')->willReturnSelf();
         $alert->method('addToBody')->willReturnSelf();
+        $alert->method('defer')->willReturnCallback(function () use (&$alertCount) {
+            $alertCount++;
+        });
 
         $alertService = $this->getMockBuilder(stdClass::class)->addMethods(['makeInline'])->getMock();
         $alertService->method('makeInline')->willReturn($alert);
@@ -531,7 +701,7 @@ class AddonsTest extends TestCase
         ee()->setMock('addons', $addons);
 
         $config = $this->getMockBuilder(stdClass::class)->addMethods(['item'])->getMock();
-        $config->method('item')->with('allow_extensions')->willReturn('y');
+        $config->method('item')->with('allow_extensions')->willReturn($allowExtensions);
         ee()->setMock('config', $config);
 
         $extensions = new stdClass();
@@ -555,6 +725,7 @@ class AddonsTest extends TestCase
             'savedRows' => $savedRows,
             'moduleSavedVersion' => $moduleSavedVersion,
             'versionNumbers' => $extensions->version_numbers,
+            'alertCount' => $alertCount,
         ];
     }
 }
