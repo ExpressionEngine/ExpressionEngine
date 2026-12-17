@@ -923,10 +923,53 @@ class EE_Template
         // cleanup of leftover/undeclared layout variables
         $final_template = (string) $this->final_template;
         if (strpos($final_template, LD . 'layout:') !== false) {
-            // Remove leftover tag pairs with their contents first so undeclared pairs do not leak their body and closing tag
-            $final_template = preg_replace('/' . LD . 'layout:(?!set\b|contents\b)([^\s' . RD . ':!]+)[^' . RD . ']*' . RD . '.*?' . LD . '\/layout:\1' . RD . '/s', '', $final_template);
+            if (strpos($final_template, LD . '/layout:') !== false) {
+                $final_template = $this->removeUndeclaredLayoutPairs($final_template);
+            }
+
             $this->final_template = preg_replace('/' . LD . 'layout:([^!]+?)' . RD . '/', '', $final_template);
         }
+    }
+
+    /**
+     * Match layout tags without searching through the rendered page for each closing tag.
+     */
+    private function removeUndeclaredLayoutPairs($template)
+    {
+        $pattern = '~' . LD . '(/?)layout:([^\s:!' . LD . RD . ']+)(?:\s[^' . RD . ']*)?' . RD . '~';
+        if (! preg_match_all($pattern, $template, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+            return $template;
+        }
+
+        // A single variable can precede a pair of the same name. Use the nearest opener.
+        $open = [];
+        $pairs = [];
+        foreach ($tags as $tag) {
+            [$text, $start] = $tag[0];
+            $name = $tag[2][0];
+            if ($name === 'set' || $name === 'contents') {
+                continue;
+            }
+
+            if ($tag[1][0] === '') {
+                $open[$name][] = $start;
+            } elseif (! empty($open[$name])) {
+                $pairs[array_pop($open[$name])] = $start + strlen($text);
+            }
+        }
+
+        // Copy the gaps between pairs, skipping any nested pairs already removed.
+        ksort($pairs);
+        $result = '';
+        $offset = 0;
+        foreach ($pairs as $start => $end) {
+            if ($start >= $offset) {
+                $result .= substr($template, $offset, $start - $offset);
+                $offset = $end;
+            }
+        }
+
+        return $result . substr($template, $offset);
     }
 
     /**

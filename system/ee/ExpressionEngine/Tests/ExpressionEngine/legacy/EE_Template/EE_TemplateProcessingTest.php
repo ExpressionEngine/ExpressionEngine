@@ -366,6 +366,52 @@ class EE_TemplateProcessingTest extends TestCase
         $this->assertEquals('BeforeMiddle{layout:keep!}After', $this->template->final_template);
     }
 
+    public function testCleanupLayoutTagsPreservesContentBetweenSinglesAndPairs()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $content = '<main>Article</main>';
+        $pair = '{layout:links}{value}{/layout:links}';
+        foreach (['links_heading', 'links index="0"', 'links:length', 'links', 'links!'] as $single) {
+            $this->template->final_template = '{layout:' . $single . '}' . $content . $pair;
+
+            $reflection->invoke($this->template);
+
+            $expected = $single === 'links!' ? '{layout:links!}' . $content : $content;
+            $this->assertSame($expected, $this->template->final_template, $single);
+        }
+    }
+
+    public function testCleanupLayoutTagsPreservesLongPagesWithAnUndeclaredSingle()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $article = str_repeat('<p>Article.</p>', 8192);
+        foreach (['', '{layout:links}{value}{/layout:links}'] as $suffix) {
+            $this->template->final_template = '{layout:page_description}' . $article . $suffix;
+
+            $reflection->invoke($this->template);
+
+            $this->assertSame(strlen($article), strlen($this->template->final_template));
+            $this->assertSame($article, $this->template->final_template);
+        }
+    }
+
+    public function testCleanupLayoutTagsHandlesNestedAndRepeatedPairs()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $pair = '{layout:links}{layout:children}{value}{/layout:children}{/layout:links}';
+        $this->template->final_template = 'Before' . $pair . 'Middle' . $pair . 'After';
+
+        $reflection->invoke($this->template);
+
+        $this->assertSame('BeforeMiddleAfter', $this->template->final_template);
+    }
+
     public function testCleanupLayoutTagsHandlesNoTags()
     {
         $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
