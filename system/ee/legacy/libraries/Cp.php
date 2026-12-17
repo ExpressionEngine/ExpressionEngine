@@ -21,6 +21,7 @@ class Cp
         'contrast',
         'snow',
         'pink',
+        'auto',
     );
 
     private $view;

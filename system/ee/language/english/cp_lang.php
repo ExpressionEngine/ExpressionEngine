@@ -36,6 +36,8 @@ $lang = array(
 
     'light_theme' => 'Light Theme',
 
+    'follow_system_preference' => 'Follow System Preference',
+
     'snow_theme' => 'Snow Theme',
 
     'slate_theme' => 'Slate Theme',

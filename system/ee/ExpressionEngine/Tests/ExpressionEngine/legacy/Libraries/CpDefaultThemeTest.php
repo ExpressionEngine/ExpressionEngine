@@ -116,6 +116,7 @@ class CpDefaultThemeTest extends TestCase
             'contrast' => ['contrast', 'contrast'],
             'snow' => ['snow', 'snow'],
             'pink' => ['pink', 'pink'],
+            'auto' => ['auto', 'auto'],
             'uppercase normalized' => ['DARK', 'dark'],
             'whitespace trimmed' => ['  Contrast  ', 'contrast'],
         ];
@@ -145,6 +146,30 @@ class CpDefaultThemeTest extends TestCase
             'integer' => [123],
             'array' => [['dark']],
         ];
+    }
+
+    public function testAutoDefaultIsAvailableOnControlPanelViewsOnly()
+    {
+        $this->setUpViewMocks();
+        $this->config->setItem('default_cp_theme', ' AUTO ');
+
+        $vars = [
+            'cp_page_title' => 'Control Panel',
+            'child_view' => '<form></form>',
+            'focus_field' => 'username',
+            'hide_sidebar' => true,
+            'hide_topbar' => true,
+        ];
+
+        foreach (['_shared/header', '_templates/login', '_shared/iframe-modal'] as $view) {
+            $html = $this->renderView($view, $vars);
+            $this->assertSame('auto', $this->extractBodyElement($html)->getAttribute('data-theme'), $view);
+            $this->assertStringContainsString('prefers-color-scheme: dark', $html, $view);
+        }
+
+        $html = $this->renderView('_shared/iframe-modal', $vars + ['pro_class' => 'pro-frontend-modal']);
+        $this->assertFalse($this->extractBodyElement($html)->hasAttribute('data-theme'));
+        $this->assertStringNotContainsString('prefers-color-scheme', $html);
     }
 
     public function testHeaderViewAppliesConfiguredDefaultTheme()

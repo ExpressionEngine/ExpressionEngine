@@ -339,12 +339,12 @@ $(document).ready(function(){
 	// Don't allow changing the theme when it's in the middle of changing
 	var isChangingTheme = false
 
-	var currentTheme = document.body.dataset.theme || localStorage.getItem('theme');
+	updateMenuText()
+	document.addEventListener('ee:themechange', updateMenuText)
 
-	updateMenuText(currentTheme)
-
-	function updateMenuText(newTheme) {
+	function updateMenuText() {
 		if ($('.js-dark-theme-toggle').length) {
+			var newTheme = document.body.dataset.theme
 			$('.js-dark-theme-toggle').html('<i class="fal fa-adjust fa-fw"></i> ' + (newTheme == 'dark' ? EE.lang.light_theme : EE.lang.dark_theme));
 		}
 	}
@@ -369,10 +369,18 @@ $(document).ready(function(){
 		// Toggle the theme
 		var newTheme = document.body.dataset.theme == 'dark' ? 'light' : 'dark'
 
-		document.body.dataset.theme = newTheme;
-		localStorage.setItem('theme', newTheme);
-
-		updateMenuText(newTheme)
+		if (window.EETheme) {
+			window.EETheme.setPreference(newTheme)
+		} else {
+			// Older CP headers only support fixed themes.
+			document.body.dataset.theme = newTheme
+			updateMenuText()
+			try {
+				localStorage.setItem('theme', newTheme)
+			} catch (e) {
+				// Storage may be blocked.
+			}
+		}
 
 		// Show a circle animation if there's a click event
 		if (event) {
