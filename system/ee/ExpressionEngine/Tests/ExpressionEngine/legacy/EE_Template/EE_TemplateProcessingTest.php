@@ -338,8 +338,78 @@ class EE_TemplateProcessingTest extends TestCase
 
         $reflection->invoke($this->template);
 
-        // Should remove undeclared layout variable tags (opening tags only, as per the method)
-        $this->assertEquals('Contentvalue{/layout:variable}main{/layout:contents}', $this->template->final_template);
+        // Should remove undeclared layout variable tag pairs completely, while excluding {layout:contents} from pair removal
+        $this->assertEquals('Contentmain{/layout:contents}', $this->template->final_template);
+    }
+
+    public function testCleanupLayoutTagsRemovesMultilineAndParameterizedPairs()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $this->template->final_template = "<head>{layout:translations backspace=\"1\"}\n  <link rel=\"alternate\" href=\"{value}\">\n{/layout:translations}{layout:title}</head>";
+
+        $reflection->invoke($this->template);
+
+        $this->assertEquals('<head></head>', $this->template->final_template);
+    }
+
+    public function testCleanupLayoutTagsRemovesSingleTagsAndPreservesNegatedSyntax()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $this->template->final_template = 'Before{layout:undeclared}Middle{layout:keep!}After';
+
+        $reflection->invoke($this->template);
+
+        $this->assertEquals('BeforeMiddle{layout:keep!}After', $this->template->final_template);
+    }
+
+    public function testCleanupLayoutTagsPreservesContentBetweenSinglesAndPairs()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $content = '<main>Article</main>';
+        $pair = '{layout:links}{value}{/layout:links}';
+        foreach (['links_heading', 'links index="0"', 'links:length', 'links', 'links!'] as $single) {
+            $this->template->final_template = '{layout:' . $single . '}' . $content . $pair;
+
+            $reflection->invoke($this->template);
+
+            $expected = $single === 'links!' ? '{layout:links!}' . $content : $content;
+            $this->assertSame($expected, $this->template->final_template, $single);
+        }
+    }
+
+    public function testCleanupLayoutTagsPreservesLongPagesWithAnUndeclaredSingle()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $article = str_repeat('<p>Article.</p>', 8192);
+        foreach (['', '{layout:links}{value}{/layout:links}'] as $suffix) {
+            $this->template->final_template = '{layout:page_description}' . $article . $suffix;
+
+            $reflection->invoke($this->template);
+
+            $this->assertSame(strlen($article), strlen($this->template->final_template));
+            $this->assertSame($article, $this->template->final_template);
+        }
+    }
+
+    public function testCleanupLayoutTagsHandlesNestedAndRepeatedPairs()
+    {
+        $reflection = new \ReflectionMethod($this->template, '_cleanup_layout_tags');
+        \TestReflectionHelper::makeMethodAccessible($reflection);
+
+        $pair = '{layout:links}{layout:children}{value}{/layout:children}{/layout:links}';
+        $this->template->final_template = 'Before' . $pair . 'Middle' . $pair . 'After';
+
+        $reflection->invoke($this->template);
+
+        $this->assertSame('BeforeMiddleAfter', $this->template->final_template);
     }
 
     public function testCleanupLayoutTagsHandlesNoTags()
