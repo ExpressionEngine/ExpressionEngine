@@ -187,11 +187,28 @@ class CpDefaultThemeTest extends TestCase
             'cp_page_title' => 'Dashboard',
             'hide_sidebar' => true,
             'hide_topbar' => true,
-            'default_cp_theme' => 'slate',
+            'default_cp_theme' => '  SLATE  ',
         ]);
 
         $body = $this->extractBodyElement($html);
         $this->assertSame('slate', $body->getAttribute('data-theme'));
+    }
+
+    /**
+     * @dataProvider invalidThemeProvider
+     */
+    public function testViewRejectsInvalidThemeOverrides($override)
+    {
+        $this->setUpViewMocks();
+
+        $html = $this->renderView('_templates/login', [
+            'cp_page_title' => 'Log In',
+            'child_view' => '<form></form>',
+            'focus_field' => 'username',
+            'default_cp_theme' => $override,
+        ]);
+
+        $this->assertFalse($this->extractBodyElement($html)->hasAttribute('data-theme'));
     }
 
     public function testLoginViewAppliesConfiguredDefaultTheme()

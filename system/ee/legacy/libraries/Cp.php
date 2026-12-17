@@ -1138,14 +1138,15 @@ class Cp
     }
 
     /**
-     * Return the configured default Control Panel theme, or an empty string
-     * when no valid default is configured.
+     * Validate a Control Panel theme override or the configured default.
+     *
+     * @param mixed $theme Use the configured default when null.
      *
      * @return string
      */
-    public function getDefaultTheme()
+    public function getDefaultTheme($theme = null)
     {
-        $theme = ee()->config->item('default_cp_theme');
+        $theme = $theme ?? ee()->config->item('default_cp_theme');
 
         if (! is_string($theme)) {
             return '';
