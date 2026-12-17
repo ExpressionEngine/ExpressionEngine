@@ -14,17 +14,9 @@
         }
         ?>
 	</head>
-	<body data-ee-version="<?=APP_VER?>" class="<?php if (isset($pro_class)) echo $pro_class; ?> app-modal-inner">
+	<body data-ee-version="<?=APP_VER?>"<?= (! isset($pro_class) && ! empty($default_cp_theme)) ? ' data-theme="' . $default_cp_theme . '"' : '' ?> class="<?php if (isset($pro_class)) echo $pro_class; ?> app-modal-inner">
 		<?php if (!isset($pro_class)): ?>
-		<script type="text/javascript">
-		var currentTheme = localStorage.getItem('theme');
-
-		// Restore the currently selected theme
-		// This is at the top of the body to prevent the default theme from flashing
-		if (currentTheme) {
-			document.body.dataset.theme = currentTheme;
-		}
-		</script>
+		<?php $this->embed('_shared/cp-theme'); ?>
 		<?php endif; ?>
 		<?php if (!isset($hide_topbar) || !$hide_topbar) : ?>
 		<div class="app-modal__dismiss">

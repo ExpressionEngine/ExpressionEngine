@@ -19,6 +19,7 @@ class Themes extends Jumps
         'dark' => 'fa-moon',
         'slate' => 'fa-mountain-sun',
         'contrast' => 'fa-solid fa-circle-half-stroke',
+        'auto' => 'fa-desktop',
         // 'snow' => 'fa-snowflake',
     );
 
@@ -39,49 +40,38 @@ class Themes extends Jumps
     public function switch()
     {
         $searchString = ee()->input->post('searchString');
-
+        $keywords = preg_split('/\s+/', is_string($searchString) ? trim($searchString) : '');
+        $autoTitle = lang('follow_system_preference');
         $response = array();
 
-        if (!empty($searchString)) {
-            // Break the search string into individual keywords so we can partially match them.
-            $keywords = explode(' ', $searchString);
-
-            foreach ($keywords as $keyword) {
-                foreach ($this->themes as $theme => $icon) {
-                    if (preg_match('/' . $keyword . '/', $theme)) {
-                        $response['switchTheme' . $theme] = array(
-                            'icon' => $icon,
-                            'command' => lang($theme),
-                            'command_title' => $theme,
-                            'dynamic' => true,
-                            'addon' => false,
-                            'target' => 'theme/' . $theme
-                        );
-                    }
-                }
-            }
-
-            if ($searchString === 'pink') {
-                $response['switchThemePink'] = array(
-                    'icon' => 'fa-heart',
-                    'command' => 'pink',
-                    'command_title' => 'pink',
-                    'dynamic' => true,
-                    'addon' => false,
-                    'target' => 'theme/pink'
-                );
-            }
-        } else {
+        // An empty keyword lists all themes. Otherwise match any keyword literally.
+        foreach ($keywords as $keyword) {
             foreach ($this->themes as $theme => $icon) {
+                $searchable = $theme === 'auto' ? 'auto system ' . $autoTitle : $theme;
+                if ($keyword !== '' && stripos($searchable, $keyword) === false) {
+                    continue;
+                }
+
                 $response['switchTheme' . $theme] = array(
                     'icon' => $icon,
                     'command' => lang($theme),
-                    'command_title' => $theme,
+                    'command_title' => $theme === 'auto' ? $autoTitle : $theme,
                     'dynamic' => true,
                     'addon' => false,
                     'target' => 'theme/' . $theme
                 );
             }
+        }
+
+        if ($searchString === 'pink') {
+            $response['switchThemePink'] = array(
+                'icon' => 'fa-heart',
+                'command' => 'pink',
+                'command_title' => 'pink',
+                'dynamic' => true,
+                'addon' => false,
+                'target' => 'theme/pink'
+            );
         }
 
         $this->sendResponse($response);

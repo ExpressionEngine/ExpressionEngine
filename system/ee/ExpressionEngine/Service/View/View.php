@@ -99,6 +99,9 @@ class View
         if (ee()->input->cookie('collapsed_nav')) {
             $vars['collapsed_nav'] = ee()->input->cookie('collapsed_nav');
         }
+        if (isset(ee()->cp) && method_exists(ee()->cp, 'getDefaultTheme')) {
+            $vars['default_cp_theme'] = ee()->cp->getDefaultTheme($vars['default_cp_theme'] ?? null);
+        }
 
         $this->processing = $vars;
 

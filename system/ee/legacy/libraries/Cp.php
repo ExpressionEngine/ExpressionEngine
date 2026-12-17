@@ -14,6 +14,16 @@
  */
 class Cp
 {
+    public const VALID_THEMES = array(
+        'light',
+        'dark',
+        'slate',
+        'contrast',
+        'snow',
+        'pink',
+        'auto',
+    );
+
     private $view;
 
     protected $its_all_in_your_head = array();
@@ -1126,6 +1136,26 @@ class Cp
         $changelog_url = DOC_URL . 'installation/changelog.html#version-' . $version;
 
         return $changelog_url;
+    }
+
+    /**
+     * Validate a Control Panel theme override or the configured default.
+     *
+     * @param mixed $theme Use the configured default when null.
+     *
+     * @return string
+     */
+    public function getDefaultTheme($theme = null)
+    {
+        $theme = $theme ?? ee()->config->item('default_cp_theme');
+
+        if (! is_string($theme)) {
+            return '';
+        }
+
+        $theme = strtolower(trim($theme));
+
+        return in_array($theme, self::VALID_THEMES, true) ? $theme : '';
     }
 }
 

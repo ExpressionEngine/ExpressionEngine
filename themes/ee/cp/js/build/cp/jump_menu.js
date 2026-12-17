@@ -219,10 +219,20 @@ EE.cp.JumpMenu = {
     }
   },
   handleClick: function handleClick(commandKey, link) {
-    // Check if we're changing the theme.
-    if (EE.cp.JumpMenuCommands[EE.cp.JumpMenu.currentFocus][commandKey].target.indexOf('theme/') !== -1) {
-      jumpContainer.document.body.dataset.theme = EE.cp.JumpMenuCommands[EE.cp.JumpMenu.currentFocus][commandKey].target.replace('theme/', '');
-      localStorage.setItem('theme', jumpContainer.document.body.dataset.theme);
+    var target = EE.cp.JumpMenuCommands[EE.cp.JumpMenu.currentFocus][commandKey].target;
+    if (target.indexOf('theme/') === 0) {
+      var theme = target.replace('theme/', '');
+      if (jumpContainer.EETheme) {
+        jumpContainer.EETheme.setPreference(theme);
+      } else {
+        jumpContainer.document.body.dataset.theme = theme;
+        jumpContainer.document.dispatchEvent(new jumpContainer.Event('ee:themechange'));
+        try {
+          jumpContainer.localStorage.setItem('theme', theme);
+        } catch (e) {
+          // Storage may be blocked.
+        }
+      }
       link.parentElement.querySelector('.jump-menu__link--active').classList.remove('jump-menu__link--active');
       link.classList.add('jump-menu__link--active');
     } else {
@@ -365,12 +375,18 @@ EE.cp.JumpMenu = {
 
     results.innerHTML = '';
     results.style.display = 'block';
-    var currentThemeTarget = 'theme/' + (jumpContainer.document.body.dataset.theme || 'light');
+    var preference = jumpContainer.EETheme ? jumpContainer.EETheme.getPreference() : jumpContainer.document.body.dataset.theme;
+    var currentThemeTarget = 'theme/' + (preference || 'light');
     var highlightedIndex = 0;
     var displayedCommands = 0; // Loop through our commands. Can be the primary EE.cp.JumpMenuCommands set or from the dynamic secondary ajax response.
 
     for (var commandKey in commandSet) {
       if (typeof commandSet[commandKey].target !== 'string') {
+        continue;
+      }
+
+      // Older CP headers cannot follow changes to the system appearance.
+      if (!jumpContainer.EETheme && commandSet[commandKey].target === 'theme/auto') {
         continue;
       }
 
