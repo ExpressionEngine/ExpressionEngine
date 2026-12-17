@@ -472,8 +472,8 @@ class AddonsTest extends TestCase
     }
 
     /**
-     * Still update installed extensions during an explicit CP add-on upgrade when
-     * allow_extensions is disabled in config.
+     * Still advance version for extensions without update_extension() during an explicit
+     * CP add-on upgrade when allow_extensions is disabled in config.
      *
      * @return void
      */
@@ -490,6 +490,60 @@ class AddonsTest extends TestCase
         );
 
         $this->assertSame('2.0', $result['moduleSavedVersion']);
+        $this->assertSame('2.0', $result['savedRows'][1]['version']);
+        $this->assertSame('2.0', $result['savedRows'][2]['version']);
+    }
+
+    /**
+     * Defer executing update_extension() and bumping extension version while
+     * allow_extensions is disabled so the config kill-switch is respected.
+     *
+     * @return void
+     */
+    public function testUpdateDefersExtensionWithUpdaterWhenAllowExtensionsIsDisabled()
+    {
+        \Cp_upgrade_fixture_ext::$updateCalls = [];
+        $events = [];
+        $result = $this->runControlPanelUpgrade(
+            'cp_upgrade_fixture',
+            'Cp_upgrade_fixture_upd',
+            'Cp_upgrade_fixture_ext',
+            $events,
+            [],
+            'n'
+        );
+
+        $this->assertSame([], \Cp_upgrade_fixture_ext::$updateCalls);
+        $this->assertSame('2.0', $result['moduleSavedVersion']);
+        $this->assertSame('1.0', $result['savedRows'][1]['version']);
+        $this->assertSame('1.0', $result['savedRows'][2]['version']);
+    }
+
+    /**
+     * Unwrap legacy double-serialized extension settings before instantiating the extension.
+     *
+     * @return void
+     */
+    public function testUpdateUnwrapsDoubleSerializedSettingsForExtensionConstructor()
+    {
+        \Cp_required_settings_fixture_ext::$receivedSettings = [];
+        \Cp_required_settings_fixture_ext::$updateCalls = [];
+        $events = [];
+        $rowsRef = null;
+
+        $result = $this->runControlPanelUpgrade(
+            'cp_required_settings_fixture',
+            'Cp_required_settings_fixture_upd',
+            'Cp_required_settings_fixture_ext',
+            $events,
+            [],
+            'y',
+            $rowsRef,
+            serialize(serialize(['mode' => 'saved']))
+        );
+
+        $this->assertSame(['1.0'], \Cp_required_settings_fixture_ext::$updateCalls);
+        $this->assertSame([['mode' => 'saved'], ['mode' => 'saved']], \Cp_required_settings_fixture_ext::$receivedSettings);
         $this->assertSame('2.0', $result['savedRows'][1]['version']);
         $this->assertSame('2.0', $result['savedRows'][2]['version']);
     }
@@ -535,7 +589,8 @@ class AddonsTest extends TestCase
         array &$events,
         array $initialVersionNumbers = [],
         $allowExtensions = 'y',
-        &$rowsRef = null
+        &$rowsRef = null,
+        $rawExistingSettings = null
     ) {
         $this->mockAdminAddonPermission(true);
         $this->mockRequestMethod('POST');
@@ -582,6 +637,10 @@ class AddonsTest extends TestCase
             'version' => '1.0',
             'enabled' => false,
         ], true);
+        if ($rawExistingSettings !== null) {
+            $existingRow->setRawProperty('settings', $rawExistingSettings);
+            $savedRows[$existingRow->extension_id] = $snapshotRow($existingRow);
+        }
 
         $moduleSavedVersion = '1.0';
         $moduleModel = $this->getMockBuilder(stdClass::class)->addMethods(['save'])->getMock();

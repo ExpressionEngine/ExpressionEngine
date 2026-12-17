@@ -61,7 +61,17 @@ class Extension extends Model
             return [];
         }
 
-        return unserialize($this->settings);
+        $settings = @unserialize($this->settings);
+
+        // Unwrap legacy double-serialized array settings written by pre-fix Installer / migrations.
+        if (is_string($settings) && $settings !== '') {
+            $unwrapped = @unserialize($settings);
+            if (is_array($unwrapped)) {
+                return $unwrapped;
+            }
+        }
+
+        return $settings;
     }
 }
 

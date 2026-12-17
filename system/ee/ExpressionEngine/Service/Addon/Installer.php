@@ -288,10 +288,6 @@ class Installer
 
         foreach ($moves as $move) {
             $row = $move['row'];
-            if (isset($occupied[$row->hook][$move['priority']])) {
-                $occupied[$row->hook][(int) $row->priority] = true;
-                continue;
-            }
             $occupied[$row->hook][$move['priority']] = true;
             $row->priority = $move['priority'];
             $row->save();

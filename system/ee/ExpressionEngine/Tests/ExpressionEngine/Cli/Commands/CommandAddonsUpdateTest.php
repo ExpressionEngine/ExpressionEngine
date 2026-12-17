@@ -41,6 +41,28 @@ namespace {
             }
         }
     }
+
+    if (! class_exists('Cli_typed_settings_fixture_ext')) {
+        class Cli_typed_settings_fixture_ext
+        {
+            public static $receivedSettings = [];
+            public static $updateCalls = [];
+            public $settings;
+
+            public function __construct(array $settings = [])
+            {
+                $this->settings = $settings;
+                self::$receivedSettings[] = $settings;
+            }
+
+            public function update_extension($current = '')
+            {
+                self::$updateCalls[] = $current;
+
+                return true;
+            }
+        }
+    }
 }
 
 namespace ExpressionEngine\Tests\Cli\Commands {
@@ -123,16 +145,91 @@ class CommandAddonsUpdateTest extends TestCase
     }
 
     /**
+     * Unwrap legacy double-serialized array settings before passing them into a typed constructor.
+     *
+     * @return void
+     */
+    public function testUpdateExtensionUnwrapsDoubleSerializedSettingsForTypedConstructor()
+    {
+        \Cli_typed_settings_fixture_ext::$receivedSettings = [];
+        \Cli_typed_settings_fixture_ext::$updateCalls = [];
+
+        $result = $this->runUpdateExtension(
+            'cli_typed_settings_fixture',
+            'Cli_typed_settings_fixture_ext',
+            true,
+            [],
+            serialize(serialize(['mode' => 'saved']))
+        );
+
+        $this->assertSame(['1.0'], \Cli_typed_settings_fixture_ext::$updateCalls);
+        $this->assertSame([['mode' => 'saved']], \Cli_typed_settings_fixture_ext::$receivedSettings);
+        $this->assertSame('2.0', $result['savedVersion']);
+    }
+
+    /**
+     * Fall back to an empty array when raw settings cannot be unserialized.
+     *
+     * @return void
+     */
+    public function testUpdateExtensionNormalizesCorruptRawSettingsToEmptyArray()
+    {
+        \Cli_typed_settings_fixture_ext::$receivedSettings = [];
+        \Cli_typed_settings_fixture_ext::$updateCalls = [];
+
+        $result = $this->runUpdateExtension(
+            'cli_typed_settings_fixture',
+            'Cli_typed_settings_fixture_ext',
+            true,
+            [],
+            'corrupt-settings'
+        );
+
+        $this->assertSame(['1.0'], \Cli_typed_settings_fixture_ext::$updateCalls);
+        $this->assertSame([[]], \Cli_typed_settings_fixture_ext::$receivedSettings);
+        $this->assertSame('2.0', $result['savedVersion']);
+    }
+
+    /**
+     * Do not bump a simple extension's version when a companion module/fieldtype update failed.
+     *
+     * @return void
+     */
+    public function testUpdateExtensionSkipsSimpleExtensionWhenComponentUpdateFailed()
+    {
+        $result = $this->runUpdateExtension(
+            'cli_simple_fixture',
+            'Cli_simple_fixture_ext',
+            true,
+            [],
+            null,
+            true
+        );
+
+        $this->assertSame('1.0', $result['savedVersion']);
+        $this->assertSame([], $result['versionNumbers']);
+        $this->assertSame(0, $result['dbDisableUpdates']);
+    }
+
+    /**
      * Invoke CommandAddonsUpdate::updateExtension() against an in-memory extension row.
      *
      * @param string $prefix
      * @param string $extensionClass
      * @param bool $enabled
      * @param array $initialVersionNumbers
+     * @param string|null $rawSettings
+     * @param bool $componentUpdateFailed
      * @return array
      */
-    private function runUpdateExtension($prefix, $extensionClass, $enabled, array $initialVersionNumbers = [])
-    {
+    private function runUpdateExtension(
+        $prefix,
+        $extensionClass,
+        $enabled,
+        array $initialVersionNumbers = [],
+        $rawSettings = null,
+        $componentUpdateFailed = false
+    ) {
         $savedVersion = '1.0';
         $row = $this->getMockBuilder(Extension::class)->onlyMethods(['save', 'delete'])->getMock();
         $row->setId(1);
@@ -145,6 +242,9 @@ class CommandAddonsUpdateTest extends TestCase
             'version' => '1.0',
             'enabled' => $enabled,
         ]);
+        if ($rawSettings !== null) {
+            $row->setRawProperty('settings', $rawSettings);
+        }
         $row->method('save')->willReturnCallback(function () use ($row, &$savedVersion) {
             $savedVersion = $row->version;
 
@@ -189,8 +289,8 @@ class CommandAddonsUpdateTest extends TestCase
             ->getMock();
 
         $method = new ReflectionMethod(CommandAddonsUpdate::class, 'updateExtension');
-        $method->setAccessible(true);
-        $method->invoke($command, $addon, '2.0');
+        \TestReflectionHelper::makeMethodAccessible($method);
+        $method->invoke($command, $addon, '2.0', $componentUpdateFailed);
 
         return [
             'savedVersion' => $savedVersion,

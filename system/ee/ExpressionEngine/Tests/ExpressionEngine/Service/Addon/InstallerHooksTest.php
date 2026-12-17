@@ -395,6 +395,48 @@ class InstallerHooksTest extends TestCase
     }
 
     /**
+     * Unwrap legacy double-serialized array settings so newly added hooks store
+     * cleanly single-serialized settings.
+     *
+     * @return void
+     */
+    public function testNewHookUnwrapsLegacyDoubleSerializedSettings()
+    {
+        $this->installer->methods = [['hook' => 'sessions_end']];
+        $this->installer->activate_extension();
+        $this->rows[0]->setRawProperty('settings', serialize(serialize(['mode' => 'saved'])));
+
+        $this->installer->settings = ['mode' => 'fallback'];
+        $this->installer->methods = [['hook' => 'sessions_end'], ['hook' => 'member_register_end']];
+        $this->installer->update('1.0');
+
+        $this->assertCount(2, $this->rows);
+        $this->assertSame(['mode' => 'saved'], $this->rows[0]->settings);
+        $this->assertSame(['mode' => 'saved'], $this->rows[1]->settings);
+        $this->assertSame(serialize(['mode' => 'saved']), $this->rows[1]->getRawProperty('settings'));
+    }
+
+    /**
+     * Fall back to default settings without warnings when an existing row has corrupt raw settings.
+     *
+     * @return void
+     */
+    public function testNewHookFallsBackToDefaultSettingsWhenInstalledRowHasCorruptRawSettings()
+    {
+        $this->installer->methods = [['hook' => 'sessions_end']];
+        $this->installer->activate_extension();
+        $this->rows[0]->setRawProperty('settings', 'corrupt-settings');
+
+        $this->installer->settings = ['mode' => 'fallback'];
+        $this->installer->methods = [['hook' => 'sessions_end'], ['hook' => 'member_register_end']];
+        $this->installer->update('1.0');
+
+        $this->assertCount(2, $this->rows);
+        $this->assertFalse($this->rows[0]->settings);
+        $this->assertSame(['mode' => 'fallback'], $this->rows[1]->settings);
+    }
+
+    /**
      * Declare methods on the same hook in the supplied order.
      *
      * @param array $methods Method names keyed by priority.
