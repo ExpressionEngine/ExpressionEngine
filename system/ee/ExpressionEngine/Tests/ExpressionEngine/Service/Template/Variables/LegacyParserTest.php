@@ -4,6 +4,7 @@ namespace ExpressionEngine\Tests\Service\Template\Variables;
 
 require_once __DIR__ . '/../../../../eeObjectMock.php';
 
+use ExpressionEngine\Service\Formatter\FormatterFactory;
 use ExpressionEngine\Service\Template\Variables\LegacyParser;
 use PHPUnit\Framework\TestCase;
 
@@ -943,6 +944,28 @@ class LegacyParserTest extends TestCase
 
         $this->assertSame('nop | nopqrstu', $this->parser->parseModifiedVariables($template, $variables));
         $this->assertSame('nop | nopqrstu', $this->parser->parseModifiedVariables($template, array_reverse($variables, true)));
+    }
+
+    public function testDecodedRouteVariablesKeepTheirOwnValuesInConditionals(): void
+    {
+        require_once BASEPATH . 'core/Lang.php';
+        require_once BASEPATH . 'libraries/Functions.php';
+
+        ee()->setMock('functions', new \EE_Functions());
+        ee()->setMock('Format', new FormatterFactory(
+            $this->createStub(\EE_Lang::class),
+            $this->createStub(\EE_Session::class),
+            [],
+            0
+        ));
+
+        $template = '{segment:city:url_decode} | {segment:city2:url_decode} | '
+            . '{if segment:city2:url_decode == "San Diego"}yes{if:else}no{/if}';
+        $variables = ['segment:city' => 'New%20York', 'segment:city2' => 'San%20Diego'];
+
+        foreach ([$variables, array_reverse($variables, true)] as $order) {
+            $this->assertSame('New York | San Diego | yes', $this->parser->parseModifiedVariables($template, $order));
+        }
     }
 
     public function testParseModifiedVariablesUsesFallbackWhenAllModifiersMissing()
