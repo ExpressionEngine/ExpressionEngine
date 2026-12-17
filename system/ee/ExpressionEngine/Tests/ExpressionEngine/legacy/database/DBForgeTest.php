@@ -187,6 +187,31 @@ class DBForgeTest extends TestCase
         $this->assertSame(2, $facadeDb->listTablesQueries);
     }
 
+    public function testRenameClearsPrefixedAndUnprefixedFieldListsOnBothDrivers(): void
+    {
+        $schema = new DBForgeInMemorySchema(['exp_old']);
+        $facadeDb = new DBForgeRealTableExistsDriver($schema);
+        $forgeDb = new DBForgeRealTableExistsDriver($schema);
+        ee()->setMock('db', $facadeDb);
+
+        $fields = [
+            'old' => ['old_column'],
+            'exp_old' => ['old_column'],
+            'new' => ['stale_column'],
+            'exp_new' => ['stale_column'],
+            'unrelated' => ['keep'],
+        ];
+        $facadeDb->data_cache['field_names'] = $fields;
+        $forgeDb->data_cache['field_names'] = $fields;
+
+        $forge = new DBForgeTestable($forgeDb);
+        $this->assertTrue($forge->rename_table('old', 'new'));
+
+        $expected = ['unrelated' => ['keep']];
+        $this->assertSame($expected, $facadeDb->data_cache['field_names']);
+        $this->assertSame($expected, $forgeDb->data_cache['field_names']);
+    }
+
     public function testRenameTablePreservesCacheWhenQueryFails(): void
     {
         $schema = new DBForgeInMemorySchema(['exp_old']);

@@ -77,7 +77,7 @@ class ProVariablesMigrationTest extends TestCase
         $groupModel = new class {
             public function table(): string
             {
-                return 'exp_pro_variables_groups';
+                return 'exp_pro_variable_groups';
             }
 
             public function install(): void
@@ -186,6 +186,11 @@ class ProVariablesMigrationTest extends TestCase
         $this->assertSame(7, (int) $gridRows[0]['entry_id']);
         $this->assertSame('Retained sample value', $gridRows[0]['col_id_1']);
 
+        $this->assertSame(
+            'Default',
+            $pdo->query('SELECT group_label FROM exp_pro_variable_groups WHERE group_id = 1')->fetchColumn()
+        );
+
         // Verify Pro Variables variable type, grid columns, content type, and 5.0.3 versions.
         $this->assertSame(
             'pro_grid',
@@ -238,8 +243,8 @@ class ProVariablesMigrationTest extends TestCase
         $pdo->exec('CREATE TABLE exp_grid_columns (col_id INTEGER PRIMARY KEY, field_id INTEGER, content_type TEXT, col_name TEXT)');
         $pdo->exec("INSERT INTO exp_grid_columns (col_id, field_id, content_type, col_name) VALUES (1, 7, 'low_variables', 'headline')");
 
-        $pdo->exec('CREATE TABLE exp_low_variables_groups (group_id INTEGER PRIMARY KEY, site_id INTEGER, group_label TEXT)');
-        $pdo->exec("INSERT INTO exp_low_variables_groups (group_id, site_id, group_label) VALUES (1, 1, 'Default')");
+        $pdo->exec('CREATE TABLE exp_low_variable_groups (group_id INTEGER PRIMARY KEY, site_id INTEGER, group_label TEXT)');
+        $pdo->exec("INSERT INTO exp_low_variable_groups (group_id, site_id, group_label) VALUES (1, 1, 'Default')");
 
         $pdo->exec('CREATE TABLE exp_low_variables (variable_id INTEGER PRIMARY KEY, group_id INTEGER, variable_type TEXT)');
         $pdo->exec("INSERT INTO exp_low_variables (variable_id, group_id, variable_type) VALUES (7, 1, 'low_grid')");

@@ -360,14 +360,14 @@ class CI_DB_forge
         }
 
         foreach ($drivers as $driver) {
-            if (isset($driver->data_cache['table_names'])) {
-                unset($driver->data_cache['table_names']);
-            }
+            unset($driver->data_cache['table_names']);
 
+            // list_fields() caches the exact name supplied by the caller.
             foreach ($tables as $table) {
-                if ($table !== '' && isset($driver->data_cache['field_names'][$table])) {
-                    unset($driver->data_cache['field_names'][$table]);
-                }
+                unset(
+                    $driver->data_cache['field_names'][$table],
+                    $driver->data_cache['field_names'][$driver->dbprefix . $table]
+                );
             }
         }
     }
