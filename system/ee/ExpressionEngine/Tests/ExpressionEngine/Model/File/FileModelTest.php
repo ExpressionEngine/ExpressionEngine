@@ -35,6 +35,25 @@ class FileModelTest extends TestCase
     }
 
     /**
+     * Assert name lookups only accept a file whose name matches exactly,
+     * capital letters included.
+     *
+     * @return void
+     */
+    public function testExactNameMatchIgnoresNamesThatOnlyDifferByCase()
+    {
+        $upper = new FileModel();
+        $upper->setRawProperty('file_name', 'REPORT.PDF');
+        $lower = new FileModel();
+        $lower->setRawProperty('file_name', 'report.pdf');
+
+        $this->assertNull(FileModel::exactNameMatch([$upper], 'report.pdf'));
+        $this->assertSame($lower, FileModel::exactNameMatch([$upper, $lower], 'report.pdf'));
+        $this->assertSame($upper, FileModel::exactNameMatch([$upper, $lower], 'REPORT.PDF'));
+        $this->assertNull(FileModel::exactNameMatch([], 'report.pdf'));
+    }
+
+    /**
      * Assert image dimensions are split into width and height accessors.
      *
      * @return void

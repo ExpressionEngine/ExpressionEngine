@@ -492,11 +492,14 @@ class Upload
 
             $result['params']['file'] = $file;
         } elseif ($upload_options == 'replace') {
-            $original = ee('Model')->get('File')
-                ->filter('file_name', $original_name)
-                ->filter('site_id', $file->site_id)
-                ->filter('upload_location_id', $file->upload_location_id)
-                ->first();
+            $original = FileModel::exactNameMatch(
+                ee('Model')->get('File')
+                    ->filter('file_name', $original_name)
+                    ->filter('site_id', $file->site_id)
+                    ->filter('upload_location_id', $file->upload_location_id)
+                    ->all(),
+                $original_name
+            );
 
             if (! $original) {
                 $src = $file->getAbsolutePath();

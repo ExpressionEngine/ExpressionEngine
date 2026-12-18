@@ -8,6 +8,8 @@
  * @license   https://expressionengine.com/license Licensed under Apache License, Version 2.0
  */
 
+use ExpressionEngine\Model\File\FileSystemEntity;
+
 /**
  * File Field
  */
@@ -304,12 +306,15 @@ class File_field
             $dir_id = $matches[1];
             $file_name = str_replace($matches[0], '', $data);
 
-            $file = ee('Model')->get('File')
-                ->with('UploadDestination')
-                ->filter('file_name', $file_name)
-                ->filter('upload_location_id', $dir_id)
-                ->filter('site_id', 'IN', [0, ee()->config->item('site_id')])
-                ->first(true);
+            $file = FileSystemEntity::exactNameMatch(
+                ee('Model')->get('File')
+                    ->with('UploadDestination')
+                    ->filter('file_name', $file_name)
+                    ->filter('upload_location_id', $dir_id)
+                    ->filter('site_id', 'IN', [0, ee()->config->item('site_id')])
+                    ->all(true),
+                $file_name
+            );
         }
 
         return $file;
@@ -599,10 +604,19 @@ class File_field
             ->filter('upload_location_id', 'IN', $dir_ids)
             ->all();
 
+        // The query ignores capital letters, so keep only the files whose
+        // name is exactly one of those asked for. See FileSystemEntity::exactNameMatch()
+        $file_names = array_map('strval', $file_names);
         $files_as_array = array();
 
         foreach ($files as $file) {
-            $files_as_array[] = array_merge($file->toArray(), array('model_object' => $file));
+            $file_array = $file->toArray();
+
+            if (! in_array((string) $file_array['file_name'], $file_names, true)) {
+                continue;
+            }
+
+            $files_as_array[] = array_merge($file_array, array('model_object' => $file));
         }
 
         return $files_as_array;

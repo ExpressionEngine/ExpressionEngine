@@ -688,12 +688,15 @@ class UploadDestination extends StructureModel
                 continue;
             }
             $model = ($i == $depth) ? 'FileSystemEntity' : 'Directory';
-            $file = ee('Model')
-                ->get($model)
-                ->filter('upload_location_id', $this->getId())
-                ->filter('directory_id', $directory_id)
-                ->filter('file_name', $fileOrDirName)
-                ->first();
+            $file = FileSystemEntity::exactNameMatch(
+                ee('Model')
+                    ->get($model)
+                    ->filter('upload_location_id', $this->getId())
+                    ->filter('directory_id', $directory_id)
+                    ->filter('file_name', $fileOrDirName)
+                    ->all(),
+                $fileOrDirName
+            );
             if (! empty($file)) {
                 $directory_id = $file->file_id;
             }
