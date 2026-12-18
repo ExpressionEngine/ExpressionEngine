@@ -409,17 +409,14 @@ class UploadDestination extends StructureModel
 
         $map = array();
         $indexFiles = array('index.html', 'index.htm', 'index.php');
+        $allowSubfolders = $this->canSyncSubfolders();
 
         foreach ($this->getFilesystem()->getDirectoryContents($path) as $filePath) {
             $pathInfo = explode('/', str_replace(DIRECTORY_SEPARATOR, '/', $filePath));
             $fileName = array_pop($pathInfo);
             $isDir = $this->getFilesystem()->isDir($filePath);
 
-            //! BUG / WORKAROUND:
-            //! During sync, files in subfolders are incorrectly treated as being in the current directory.
-            //! This causes duplicate database records and false "not found" warnings.
-            //! Temporarily skipping subfolder files to prevent this issue.
-            if (count($pathInfo) > 0) {
+            if ($isDir && ! $allowSubfolders) {
                 continue;
             }
 
@@ -455,7 +452,7 @@ class UploadDestination extends StructureModel
 
             $key = $fullPathAsKey ? $filePath : $fileName;
 
-            if ($isDir && !bool_config_item('file_manager_compatibility_mode')) {
+            if ($isDir) {
                 $map[$key] = $this->getDirectoryMap($filePath, $fullPathAsKey, $includeHiddenFiles, $includeHiddenFolders, $includeIndex, $ignoreAllowedTypes);
             } else {
                 $map[$key] = $fileName;
@@ -470,31 +467,30 @@ class UploadDestination extends StructureModel
      *
      * @return array
      */
-    public function getAllFileNames() {
-        $directoryMap = $this->getDirectoryMap();
-        $flatDirectoryMap = [];
-        $this->flattenDirectoryMap($flatDirectoryMap, $directoryMap);
+    public function getAllFileNames()
+    {
+        $paths = [];
+        $this->flattenDirectoryMap($paths, $this->getDirectoryMap());
 
-        //! BUG / WORKAROUND:
-        //! Directories in the file list are incorrectly processed as regular files,
-        //! resulting in unwanted database records.
-        //! We use `array_filter` to exclude these entries (where the key is a folder and the value is empty).
-        $files = array_keys(array_filter($flatDirectoryMap));
-
-        return $files;
+        return $paths;
     }
 
-    private function flattenDirectoryMap(&$flatMap = [], $nestedMap = [], $keyPrefix = '/')
+    private function flattenDirectoryMap(&$paths, $map, $prefix = '/')
     {
-        foreach ($nestedMap as $key => $val) {
-            $flatKey = rtrim($keyPrefix . $key, '/');
-            if (! isset($flatMap[$flatKey])) {
-                $flatMap[$flatKey] = $flatKey;
-            }
-            if (is_array($val)) {
-                $flatMap[$flatKey] = $this->flattenDirectoryMap($flatMap, $val, $flatKey . '/');
+        foreach ($map as $name => $entry) {
+            // Sync needs each parent directory's ID before it can save the children.
+            $path = $prefix . $name;
+            $paths[] = $path;
+            if (is_array($entry)) {
+                $this->flattenDirectoryMap($paths, $entry, $path . '/');
             }
         }
+    }
+
+    private function canSyncSubfolders()
+    {
+        return get_bool_from_string($this->getProperty('allow_subfolders'))
+            && ! bool_config_item('file_manager_compatibility_mode');
     }
 
     public function syncFiles($files, $allSizes = [], $replaceSizeIds = [])
@@ -520,16 +516,21 @@ class UploadDestination extends StructureModel
         $fileTypes = array_filter(array_keys($mimes), 'is_string');
 
         $filesystem = $this->getFilesystem();
+        $allowSubfolders = $this->canSyncSubfolders();
 
         foreach ($files as $filePath) {
+            $pathInfo = explode('/', trim(str_replace(DIRECTORY_SEPARATOR, '/', $filePath), '/'));
+            if (! $allowSubfolders && count($pathInfo) > 1) {
+                continue;
+            }
+
             $fileInfo = $filesystem->getWithMetadata($filePath);
             if (!isset($fileInfo['basename'])) {
                 $fileInfo['basename'] = basename($fileInfo['path']);
             }
             $mime = ($fileInfo['type'] != 'dir') ? $filesystem->getMimetype($filePath) : 'directory';
 
-            if ($mime == 'directory' && (!$this->allow_subfolders || bool_config_item('file_manager_compatibility_mode'))) {
-                //silently continue on subfolders if those are not allowed
+            if ($mime == 'directory' && ! $allowSubfolders) {
                 continue;
             }
 
@@ -637,12 +638,8 @@ class UploadDestination extends StructureModel
                 'upload_date' => $fileInfo['timestamp'],
                 'modified_date' => $fileInfo['timestamp']
             ];
-            $pathInfo = explode('/', trim(str_replace(DIRECTORY_SEPARATOR, '/', $filePath), '/'));
-            //get the subfolder info, but at the same time, skip if no subfolder are allowed
+
             if (count($pathInfo) > 1) {
-                if (!$this->allow_subfolders || bool_config_item('file_manager_compatibility_mode')) {
-                    continue;
-                }
                 array_pop($pathInfo);
                 $directory = $this->getFileByPath(implode('/', $pathInfo));
                 $file_data['directory_id'] = !is_null($directory) ? $directory->getId() : 0;
