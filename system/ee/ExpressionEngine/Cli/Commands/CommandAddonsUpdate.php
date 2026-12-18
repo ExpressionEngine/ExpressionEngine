@@ -11,6 +11,7 @@
 namespace ExpressionEngine\Cli\Commands;
 
 use ExpressionEngine\Cli\Cli;
+use ExpressionEngine\Model\Addon\Extension;
 
 /**
  * Command to uninstall addon
@@ -188,16 +189,16 @@ class CommandAddonsUpdate extends Cli
      * @param string $version
      * @param bool $componentUpdateFailed
      * @return void
-     * @throws \Exception
+     * @throws \Throwable
      */
     private function updateExtension($addon, $version, $componentUpdateFailed = false)
     {
         $extensionClass = ucfirst($addon->getPrefix()) . '_ext';
-        $query = ee('Model')->get('Extension')->filter('class', $extensionClass);
+        $query = ee('Model')->get('Extension')->filter('class', $extensionClass)->order('extension_id', 'asc');
         $installedHooks = $query->all();
-        $installedExtension = $installedHooks->first();
+        $installedVersion = Extension::oldestVersion($installedHooks);
 
-        if (! $installedExtension || ! version_compare($version, $installedExtension->version, '>')) {
+        if ($installedVersion === null || ! version_compare($version, $installedVersion, '>')) {
             return;
         }
 
@@ -209,22 +210,18 @@ class CommandAddonsUpdate extends Cli
             return;
         }
 
-        $runtimeVersion = ee()->extensions->version_numbers[$extensionClass] ?? $installedExtension->version;
+        $runtimeVersion = ee()->extensions->updated_versions[$extensionClass] ?? $installedVersion;
 
         if (
             $hasUpdater
             && version_compare($version, $runtimeVersion, '>')
         ) {
-            $updateFromVersion = version_compare($runtimeVersion, $installedExtension->version, '>')
+            $updateFromVersion = version_compare($runtimeVersion, $installedVersion, '>')
                 ? $runtimeVersion
-                : $installedExtension->version;
+                : $installedVersion;
 
             try {
-                $settings = $installedExtension->settings;
-                if ($settings === false || $settings === null || $settings === '') {
-                    $settings = [];
-                }
-                $updater = new $class($settings);
+                $updater = new $class(Extension::savedSettings($installedHooks));
                 $updater->update_extension($updateFromVersion);
             } finally {
                 if ($wasDisabled) {
@@ -235,8 +232,6 @@ class CommandAddonsUpdate extends Cli
 
         ee()->extensions->version_numbers[$extensionClass] = $version;
 
-        $updatedHooks = $query->all();
-        $updatedHooks->version = $version;
-        $updatedHooks->save();
+        Extension::saveVersions($query->all(), $version);
     }
 }

@@ -1,13 +1,78 @@
 <?php
 
 namespace {
+    class Installer_standalone_ext extends \ExpressionEngine\Service\Addon\Installer
+    {
+    }
+
+    class Installer_routed_ext extends \ExpressionEngine\Service\Addon\Extension
+    {
+        protected $route_namespace = 'InstallerFixture';
+
+        /**
+         * Keep one public manual hook alongside the routed callbacks.
+         *
+         * @return void
+         */
+        public function oldName()
+        {
+        }
+    }
+
+    class Installer_callbacks_ext
+    {
+        /**
+         * Keep the original callback available for manual registrations.
+         *
+         * @return void
+         */
+        public function oldName()
+        {
+        }
+
+        /**
+         * Provide the replacement callback declared by the new release.
+         *
+         * @return void
+         */
+        public function newName()
+        {
+        }
+    }
+
+    class Installer_private_ext extends Installer_callbacks_ext
+    {
+        /**
+         * Simulate a callback that is no longer public.
+         *
+         * @return void
+         */
+        private function removedName()
+        {
+        }
+    }
+
     if (! class_exists('Example_with_updater_ext')) {
-        class Example_with_updater_ext
+        class Example_with_updater_ext extends Installer_callbacks_ext
         {
             public function update_extension($current = '')
             {
                 return true;
             }
+        }
+    }
+}
+
+namespace InstallerFixture\Extensions {
+    class NewName extends \ExpressionEngine\Service\Addon\Controllers\Extension\AbstractRoute
+    {
+        /**
+         * Handle the replacement hook through EE's extension router.
+         *
+         * @return void
+         */
+        public function process()
+        {
         }
     }
 }
@@ -141,6 +206,35 @@ class InstallerHooksTest extends TestCase
     }
 
     /**
+     * Direct activation must finish the version update without a later CP or CLI step.
+     *
+     * @return void
+     */
+    public function testStandaloneActivationAdvancesInstalledVersionOnlyOnce()
+    {
+        $this->extensionClass = 'Installer_standalone_ext';
+        $this->installer = new \Installer_standalone_ext();
+        $this->declareMethods([10 => 'sessions_end']);
+        $this->installer->activate_extension();
+        $existing = $this->rows[0];
+        $existing->version = '1.0';
+        $existing->settings = ['custom'];
+        $existing->enabled = false;
+
+        $this->installer->methods[] = ['hook' => 'member_register_end'];
+        $this->assertTrue($this->installer->activate_extension());
+        $this->assertSame(['2.0', '2.0'], array_column($this->rows, 'version'));
+        $installed = $this->rows;
+
+        $this->assertTrue($this->installer->activate_extension());
+        $this->assertSame($installed, $this->rows);
+        $this->assertSame($existing, $this->rows[0]);
+        $this->assertSame(['2.0', '2.0'], array_column($this->rows, 'version'));
+        $this->assertSame(['custom'], $existing->settings);
+        $this->assertFalse($existing->enabled);
+    }
+
+    /**
      * Keep saved registrations with their methods when two priorities are swapped,
      * and leave unrelated registrations untouched.
      *
@@ -239,8 +333,102 @@ class InstallerHooksTest extends TestCase
     }
 
     /**
-     * Leave an occupied (hook, priority) slot untouched for the extension's updater
-     * when update_extension() exists, while registering newly declared hooks on free priorities.
+     * Replace a removed callback in place while leaving a callable manual hook alone.
+     *
+     * @dataProvider removedCallbacks
+     * @param string $class Installed extension class.
+     * @param int $priority Priority of the replacement callback.
+     * @param bool $enabled Saved state of the removed callback.
+     * @param bool $declaredEnabled Default state of the replacement callback.
+     * @return void
+     */
+    public function testUpdateReplacesRemovedCallback(string $class, int $priority, bool $enabled, bool $declaredEnabled = true)
+    {
+        $this->extensionClass = $class;
+        $this->declareMethods([5 => 'oldName', 10 => 'removedName']);
+        $this->installer->activate_extension();
+        [$manual, $removed] = $this->rows;
+        $removed->version = '1.0';
+        $removed->settings = ['custom'];
+        $removed->enabled = $enabled;
+        $this->savedPriorities = [];
+
+        $this->declareMethods([$priority => 'newName']);
+        $this->installer->methods[0]['enabled'] = $declaredEnabled;
+        $this->assertTrue($this->installer->update('1.0'));
+
+        $this->assertSame(['oldName', 'newName'], array_column($this->rows, 'method'));
+        $this->assertSame([$manual, $removed], $this->rows);
+        $this->assertSame([2 => $priority], $this->savedPriorities);
+        $this->assertSame(5, $manual->priority);
+        $this->assertTrue($manual->enabled);
+        $this->assertSame($enabled && $declaredEnabled, $removed->enabled);
+        $this->assertSame(['custom'], $removed->settings);
+        $this->assertSame('1.0', $removed->version);
+        $this->assertNull((new $class())->{$removed->method}());
+    }
+
+    /**
+     * Cover callback replacements with and without a change in priority.
+     *
+     * @return array
+     */
+    public static function removedCallbacks()
+    {
+        return [
+            'same priority with updater' => ['Example_with_updater_ext', 10, true],
+            'new priority with updater' => ['Example_with_updater_ext', 20, false],
+            'new priority without updater' => ['Installer_callbacks_ext', 20, true],
+            'opt-in replacement' => ['Installer_callbacks_ext', 20, true, false],
+            'private callback' => ['Installer_private_ext', 20, true],
+            'missing EE route' => ['Installer_routed_ext', 20, true],
+        ];
+    }
+
+    /**
+     * Read active settings before a replacement disables the last active row.
+     *
+     * @return void
+     */
+    public function testNewHookInheritsActiveSettingsBeforeOptInRename()
+    {
+        $this->extensionClass = 'Installer_callbacks_ext';
+        $this->declareMethods([5 => 'oldName', 10 => 'removedName']);
+        $this->installer->activate_extension();
+        $this->rows[0]->enabled = false;
+        $this->rows[0]->settings = ['mode' => 'obsolete'];
+        $this->rows[1]->settings = ['mode' => 'saved'];
+
+        $this->declareMethods([10 => 'newName', 20 => 'oldName', 5 => 'oldName']);
+        $this->installer->methods[0]['enabled'] = false;
+        $this->installer->update('1.0');
+
+        $this->assertSame([false, false, true], array_column($this->rows, 'enabled'));
+        $this->assertSame(['mode' => 'saved'], $this->rows[2]->settings);
+    }
+
+    /**
+     * An earlier addition must not take the settings and state of a same-slot rename.
+     *
+     * @return void
+     */
+    public function testSamePriorityRenameTakesPrecedenceOverANewHook()
+    {
+        $this->extensionClass = 'Installer_callbacks_ext';
+        $this->declareMethods([5 => 'oldName', 10 => 'removedName']);
+        $this->installer->activate_extension();
+        $this->rows[1]->enabled = false;
+
+        $this->declareMethods([20 => 'oldName', 10 => 'newName', 5 => 'oldName']);
+        $this->installer->update('1.0');
+
+        $this->assertSame(['oldName', 'newName', 'oldName'], array_column($this->rows, 'method'));
+        $this->assertSame([5, 10, 20], array_column($this->rows, 'priority'));
+        $this->assertSame([true, false, true], array_column($this->rows, 'enabled'));
+    }
+
+    /**
+     * Leave a callable method for the extension's updater while registering free slots.
      *
      * @return void
      */
@@ -372,6 +560,25 @@ class InstallerHooksTest extends TestCase
 
         $this->assertCount(3, $this->rows);
         $this->assertSame(['mode' => 'saved'], $this->rows[2]->settings);
+    }
+
+    /**
+     * An empty active hook must not inherit settings from a disabled hook.
+     *
+     * @return void
+     */
+    public function testNewHookIgnoresDisabledSettingsWhenActiveSettingsAreEmpty()
+    {
+        $this->declareMethods([5 => 'first', 10 => 'second']);
+        $this->installer->activate_extension();
+        $this->rows[0]->enabled = false;
+        $this->rows[0]->settings = ['mode' => 'obsolete'];
+        $this->rows[1]->setRawProperty('settings', '');
+
+        $this->installer->methods[] = ['hook' => 'member_register_end'];
+        $this->installer->update('1.0');
+
+        $this->assertSame(['mode' => 'compact'], $this->rows[2]->settings);
     }
 
     /**

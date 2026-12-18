@@ -68,6 +68,7 @@ namespace {
 namespace ExpressionEngine\Tests\Cli\Commands {
 
 use ExpressionEngine\Cli\Commands\CommandAddonsUpdate;
+use ExpressionEngine\Core\Provider;
 use ExpressionEngine\Library\Data\Collection;
 use ExpressionEngine\Model\Addon\Extension;
 use ExpressionEngine\Service\Addon\Addon;
@@ -121,7 +122,7 @@ class CommandAddonsUpdateTest extends TestCase
     }
 
     /**
-     * Skip duplicate update_extension() when runtime version_numbers already reflects
+     * Skip duplicate update_extension() when a successful migration already reached
      * the target version, while still stamping exp_extensions.
      *
      * @return void
@@ -142,6 +143,80 @@ class CommandAddonsUpdateTest extends TestCase
         $this->assertSame('2.0', $result['savedVersion']);
         $this->assertSame('2.0', $result['versionNumbers']['Cli_upgrade_fixture_ext']);
         $this->assertSame(0, $result['dbDisableUpdates']);
+    }
+
+    /**
+     * Keep an extension-only add-on in the CLI update list until every hook is current.
+     *
+     * @return void
+     */
+    public function testHasUpdateFindsAnOlderHookAfterACurrentHook()
+    {
+        $provider = $this->createMock(Provider::class);
+        $provider->method('getPrefix')->willReturn('cli_upgrade_fixture');
+        $provider->method('getPath')->willReturn(__DIR__);
+        $provider->method('getVersion')->willReturn('2.0');
+        $addon = $this->getMockBuilder(Addon::class)
+            ->setConstructorArgs([$provider])
+            ->onlyMethods(['isInstalled', 'hasFieldtype', 'hasExtension'])
+            ->getMock();
+        $addon->method('isInstalled')->willReturn(true);
+        $addon->method('hasFieldtype')->willReturn(false);
+        $addon->method('hasExtension')->willReturn(true);
+
+        $current = (new Extension())->fill(['version' => '2.0']);
+        $older = (new Extension())->fill(['version' => '1.0']);
+        $query = $this->createMock(Builder::class);
+        $query->method('fields')->with('version')->willReturnSelf();
+        $query->method('filter')->with('class', 'Cli_upgrade_fixture_ext')->willReturnSelf();
+        $query->method('first')->willReturn($current);
+        $query->method('all')->willReturn(new Collection([$current, $older]));
+        $facade = $this->createMock(Facade::class);
+        $facade->method('get')->with('Extension')->willReturn($query);
+        ee()->setMock('Model', $facade);
+
+        $this->assertTrue($addon->hasUpdate());
+        $older->version = '2.0';
+        $this->assertFalse($addon->hasUpdate());
+    }
+
+    /**
+     * Start at the oldest hook version even when another hook is already current.
+     *
+     * @return void
+     */
+    public function testUpdateExtensionMigratesOlderHooksWithCurrentVersionLoaded()
+    {
+        \Cli_upgrade_fixture_ext::$updateCalls = [];
+        $result = $this->runUpdateExtension('cli_upgrade_fixture', 'Cli_upgrade_fixture_ext', true, [], null, false, '2.0');
+
+        $this->assertSame(['1.0'], \Cli_upgrade_fixture_ext::$updateCalls);
+        $this->assertSame('2.0', $result['savedVersion']);
+    }
+
+    /**
+     * Updating the older hook must not downgrade a hook from a newer release.
+     *
+     * @return void
+     */
+    public function testUpdatePreservesNewerHookVersion()
+    {
+        $result = $this->runUpdateExtension('cli_simple_fixture', 'Cli_simple_fixture_ext', true, [], null, false, '3.0');
+
+        $this->assertSame(['2.0', '3.0'], $result['hookVersions']);
+    }
+
+    /**
+     * A disabled first hook may have older settings than the active registration.
+     *
+     * @return void
+     */
+    public function testUpdateExtensionPrefersActiveSettings()
+    {
+        \Cli_upgrade_fixture_ext::$receivedSettings = [];
+        $this->runUpdateExtension('cli_upgrade_fixture', 'Cli_upgrade_fixture_ext', false, [], null, false, '1.0');
+
+        $this->assertSame([['mode' => 'active']], \Cli_upgrade_fixture_ext::$receivedSettings);
     }
 
     /**
@@ -217,18 +292,20 @@ class CommandAddonsUpdateTest extends TestCase
      * @param string $prefix
      * @param string $extensionClass
      * @param bool $enabled
-     * @param array $initialVersionNumbers
+     * @param array $completedUpdates
      * @param string|null $rawSettings
      * @param bool $componentUpdateFailed
+     * @param string|null $activeVersion
      * @return array
      */
     private function runUpdateExtension(
         $prefix,
         $extensionClass,
         $enabled,
-        array $initialVersionNumbers = [],
+        array $completedUpdates = [],
         $rawSettings = null,
-        $componentUpdateFailed = false
+        $componentUpdateFailed = false,
+        $activeVersion = null
     ) {
         $savedVersion = '1.0';
         $row = $this->getMockBuilder(Extension::class)->onlyMethods(['save', 'delete'])->getMock();
@@ -251,11 +328,24 @@ class CommandAddonsUpdateTest extends TestCase
             return $row;
         });
 
+        $hooks = [$row];
+        if ($activeVersion !== null) {
+            $active = $this->getMockBuilder(Extension::class)->onlyMethods(['save'])->getMock();
+            $active->setId(2);
+            $active->fill([
+                'class' => $extensionClass,
+                'hook' => 'template_post_parse',
+                'settings' => serialize(['mode' => 'active']),
+                'version' => $activeVersion,
+                'enabled' => 'y',
+            ]);
+            $hooks[] = $active;
+        }
+
         $query = $this->createMock(Builder::class);
         $query->method('filter')->with('class', $extensionClass)->willReturnSelf();
-        $query->method('all')->willReturnCallback(function () use ($row) {
-            return new Collection([$row]);
-        });
+        $query->method('order')->willReturnSelf();
+        $query->method('all')->willReturn(new Collection($hooks));
 
         $facade = $this->createMock(Facade::class);
         $facade->method('get')->with('Extension')->willReturn($query);
@@ -272,7 +362,8 @@ class CommandAddonsUpdateTest extends TestCase
         ee()->setMock('db', $db);
 
         $extensions = new stdClass();
-        $extensions->version_numbers = $initialVersionNumbers;
+        $extensions->version_numbers = $activeVersion === null ? $completedUpdates : [$extensionClass => $activeVersion];
+        $extensions->updated_versions = $completedUpdates;
         ee()->setMock('extensions', $extensions);
 
         $addon = $this->getMockBuilder(Addon::class)
@@ -294,6 +385,7 @@ class CommandAddonsUpdateTest extends TestCase
 
         return [
             'savedVersion' => $savedVersion,
+            'hookVersions' => array_column($hooks, 'version'),
             'versionNumbers' => $extensions->version_numbers,
             'dbDisableUpdates' => $dbDisableUpdates,
         ];

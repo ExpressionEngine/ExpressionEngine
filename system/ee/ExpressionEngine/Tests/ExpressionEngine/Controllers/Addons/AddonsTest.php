@@ -385,7 +385,7 @@ class AddonsTest extends TestCase
 
     /**
      * Skip calling update_extension() a second time when hook dispatch already ran it
-     * during the same request and updated ee()->extensions->version_numbers, while still
+     * during the same request and recorded a successful migration, while still
      * saving the new version to exp_extensions.
      *
      * @return void
@@ -407,6 +407,57 @@ class AddonsTest extends TestCase
         $this->assertSame(['save:2:1.0', 'save:1:2.0', 'save:2:2.0'], $events);
         $this->assertSame('2.0', $result['savedRows'][1]['version']);
         $this->assertSame('2.0', $result['savedRows'][2]['version']);
+    }
+
+    /**
+     * A version loaded from another hook does not prove that its migration ran.
+     *
+     * @return void
+     */
+    public function testUpdateRunsPendingMigrationWithCurrentRuntimeVersion()
+    {
+        \Cp_upgrade_fixture_ext::$updateCalls = [];
+        $events = [];
+        $rows = [];
+        $result = $this->runControlPanelUpgrade(
+            'cp_upgrade_fixture',
+            'Cp_upgrade_fixture_upd',
+            'Cp_upgrade_fixture_ext',
+            $events,
+            [],
+            'y',
+            $rows,
+            null,
+            '2.0'
+        );
+
+        $this->assertSame(['1.0'], \Cp_upgrade_fixture_ext::$updateCalls);
+        $this->assertSame(['2.0', '2.0'], array_column($result['savedRows'], 'version'));
+    }
+
+    /**
+     * Use the same active settings for add-on discovery and the updater.
+     *
+     * @return void
+     */
+    public function testUpdatePrefersSettingsFromAnEnabledHook()
+    {
+        \Cp_required_settings_fixture_ext::$receivedSettings = [];
+        $events = [];
+        $rows = [];
+        $this->runControlPanelUpgrade(
+            'cp_required_settings_fixture',
+            'Cp_required_settings_fixture_upd',
+            'Cp_required_settings_fixture_ext',
+            $events,
+            [],
+            'y',
+            $rows,
+            serialize(['mode' => 'obsolete']),
+            '1.0'
+        );
+
+        $this->assertSame([['mode' => 'active'], ['mode' => 'active']], \Cp_required_settings_fixture_ext::$receivedSettings);
     }
 
     /**
@@ -577,9 +628,11 @@ class AddonsTest extends TestCase
      * @param string $installerClass
      * @param string $extensionClass
      * @param array $events
-     * @param array $initialVersionNumbers
+     * @param array $completedUpdates
      * @param string $allowExtensions
      * @param array|null $rowsRef
+     * @param string|null $rawExistingSettings
+     * @param string|null $activeVersion
      * @return array
      */
     private function runControlPanelUpgrade(
@@ -587,10 +640,11 @@ class AddonsTest extends TestCase
         $installerClass,
         $extensionClass,
         array &$events,
-        array $initialVersionNumbers = [],
+        array $completedUpdates = [],
         $allowExtensions = 'y',
         &$rowsRef = null,
-        $rawExistingSettings = null
+        $rawExistingSettings = null,
+        $activeVersion = null
     ) {
         $this->mockAdminAddonPermission(true);
         $this->mockRequestMethod('POST');
@@ -640,6 +694,18 @@ class AddonsTest extends TestCase
         if ($rawExistingSettings !== null) {
             $existingRow->setRawProperty('settings', $rawExistingSettings);
             $savedRows[$existingRow->extension_id] = $snapshotRow($existingRow);
+        }
+
+        if ($activeVersion !== null) {
+            $makeExtensionRow([
+                'class' => $extensionClass,
+                'hook' => 'member_register_end',
+                'method' => 'member_register_end',
+                'priority' => 10,
+                'settings' => ['mode' => 'active'],
+                'version' => $activeVersion,
+                'enabled' => true,
+            ], true);
         }
 
         $moduleSavedVersion = '1.0';
@@ -764,7 +830,8 @@ class AddonsTest extends TestCase
         ee()->setMock('config', $config);
 
         $extensions = new stdClass();
-        $extensions->version_numbers = $initialVersionNumbers;
+        $extensions->version_numbers = $activeVersion === null ? $completedUpdates : [$extensionClass => $activeVersion];
+        $extensions->updated_versions = $completedUpdates;
         ee()->setMock('extensions', $extensions);
 
         $input = $this->getMockBuilder(stdClass::class)->addMethods(['get'])->getMock();

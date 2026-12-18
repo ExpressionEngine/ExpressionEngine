@@ -10,6 +10,9 @@
 
 namespace ExpressionEngine\Service\Addon;
 
+use ExpressionEngine\Library\String\Str;
+use ExpressionEngine\Model\Addon\Extension as ExtensionModel;
+
 /**
  * Add-on Installer Service
  */
@@ -67,8 +70,11 @@ class Installer
     }
 
     /**
-     * Module updater
+     * Update module actions, hook registrations and migrations.
+     *
+     * @param string $current
      * @return bool
+     * @throws \Throwable
      */
     public function update($current = '')
     {
@@ -96,7 +102,6 @@ class Installer
             }
         }
 
-        // Run the ext updater
         $this->activate_extension();
 
         ee('Migration')->migrateAllByType($this->shortname);
@@ -155,6 +160,7 @@ class Installer
      * Register declared extension hooks without overwriting existing installed state.
      *
      * @return bool Whether the add-on provides an extension.
+     * @throws \Throwable
      */
     protected function registerExtensionHooks()
     {
@@ -175,6 +181,7 @@ class Installer
         $unmatched = $installed->asArray();
         $firstInstalled = $installed->first();
         $extensionEnabled = ! $firstInstalled || in_array(true, $installed->pluck('enabled'), true);
+        $defaultSettings = ExtensionModel::savedSettings($installed, $this->settings);
 
         // Pass 1: Keep exact (hook, method, priority) matches untouched.
         $occupied = [];
@@ -220,35 +227,45 @@ class Installer
             }
 
             if ($moved) {
-                $moves[] = ['row' => $moved, 'priority' => $decl['priority']];
+                $moves[] = ['row' => $moved] + $decl;
             } else {
                 $inserts[] = $decl;
             }
         }
 
-        // Pass 3: When the extension has no update_extension() handler, update unmatched rows
-        // occupying a newly declared (hook, priority) slot in place so renamed methods still take effect.
-        $renames = [];
-        if (! method_exists($class, 'update_extension')) {
-            $remainingInserts = [];
-            foreach ($inserts as $decl) {
-                $renamed = null;
-                foreach ($unmatched as $key => $row) {
-                    if ($row->hook === $decl['hook'] && (int) $row->priority === $decl['priority']) {
-                        $renamed = $row;
-                        unset($unmatched[$key]);
-                        break;
-                    }
-                }
-
-                if ($renamed) {
-                    $renames[] = ['row' => $renamed, 'method' => $decl['method']];
-                    $occupied[$renamed->hook][(int) $renamed->priority] = true;
-                } else {
-                    $remainingInserts[] = $decl;
-                }
+        // Prefer same-priority replacements before matching callbacks that also moved.
+        $hasUpdater = method_exists($class, 'update_extension');
+        $pendingHooks = array_column($inserts, 'hook', 'hook');
+        $removed = [];
+        $slots = [];
+        foreach ($unmatched as $key => $row) {
+            if (! isset($pendingHooks[$row->hook])) {
+                continue;
             }
-            $inserts = $remainingInserts;
+
+            $missing = $this->isRemovedCallback($class, $row->method);
+            if ($missing) {
+                $removed[$row->hook][$key] = $row;
+            }
+            if ($missing || ! $hasUpdater) {
+                $slots[$row->hook][(int) $row->priority] = $key;
+            }
+        }
+
+        foreach ($inserts as $index => $decl) {
+            $key = $slots[$decl['hook']][$decl['priority']] ?? null;
+            if ($key !== null && isset($unmatched[$key])) {
+                $moves[] = ['row' => $unmatched[$key]] + $decl;
+                unset($unmatched[$key], $removed[$decl['hook']][$key], $inserts[$index]);
+            }
+        }
+
+        foreach ($inserts as $index => $decl) {
+            if (! empty($removed[$decl['hook']])) {
+                $key = array_key_first($removed[$decl['hook']]);
+                $moves[] = ['row' => $unmatched[$key]] + $decl;
+                unset($unmatched[$key], $removed[$decl['hook']][$key], $inserts[$index]);
+            }
         }
 
         // Unmatched installed rows stay put; defer any move targeting an occupied (hook, priority) slot
@@ -280,40 +297,20 @@ class Installer
             }
         } while ($blocked);
 
-        foreach ($renames as $rename) {
-            $row = $rename['row'];
-            $row->method = $rename['method'];
-            $row->save();
-        }
-
         foreach ($moves as $move) {
             $row = $move['row'];
             $occupied[$row->hook][$move['priority']] = true;
+            if ($row->method !== $move['method']) {
+                $row->method = $move['method'];
+                $row->enabled = $row->enabled && $move['enabled'];
+            }
             $row->priority = $move['priority'];
             $row->save();
         }
 
-        $defaultSettings = $this->settings;
-        $settingsSource = $firstInstalled;
-        foreach ($installed as $row) {
-            if ($row->enabled) {
-                $rawRowSettings = $row->getRawProperty('settings');
-                if ($rawRowSettings !== null && $rawRowSettings !== '') {
-                    $settingsSource = $row;
-                    break;
-                }
-            }
-        }
-        if ($settingsSource) {
-            $rawSettings = $settingsSource->getRawProperty('settings');
-            if ($rawSettings !== null && $rawSettings !== '') {
-                $installedSettings = $settingsSource->settings;
-                if ($installedSettings !== false) {
-                    $defaultSettings = $installedSettings;
-                }
-            }
-        }
-        $defaultVersion = $firstInstalled ? $firstInstalled->version : $this->addon->getVersion();
+        // Only an extension activating itself should finalize its version before CP/CLI runs.
+        $standalone = $this instanceof $class;
+        $defaultVersion = $standalone || ! $firstInstalled ? $this->addon->getVersion() : $firstInstalled->version;
 
         foreach ($inserts as $decl) {
             if (isset($occupied[$decl['hook']][$decl['priority']])) {
@@ -332,7 +329,50 @@ class Installer
             ])->save();
         }
 
+        if ($standalone) {
+            ExtensionModel::saveVersions($installed, $defaultVersion);
+        }
+
         return true;
+    }
+
+    /**
+     * Detect removed callbacks without invoking custom constructors or dispatchers.
+     *
+     * @param string $class
+     * @param string $method
+     * @return bool
+     * @throws \ReflectionException
+     */
+    private function isRemovedCallback($class, $method)
+    {
+        if (! class_exists($class)) {
+            return false;
+        }
+
+        $extension = new \ReflectionClass($class);
+        if ($extension->hasMethod($method) && $extension->getMethod($method)->isPublic()) {
+            return false;
+        }
+        if (! $extension->hasMethod('__call')) {
+            return true;
+        }
+
+        if (
+            $extension->getConstructor()
+            || $extension->getMethod('__call')->getDeclaringClass()->getName() !== Extension::class
+            || $extension->getMethod('buildObject')->getDeclaringClass()->getName() !== Extension::class
+        ) {
+            return false;
+        }
+
+        try {
+            $namespace = (new $class())->getRouteNamespace();
+        } catch (Exceptions\ControllerException $e) {
+            return false;
+        }
+
+        return ! class_exists($namespace . '\\Extensions\\' . Str::studly($method));
     }
 
     /**

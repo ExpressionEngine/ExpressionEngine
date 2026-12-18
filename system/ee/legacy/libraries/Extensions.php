@@ -19,9 +19,11 @@ class EE_Extensions
     public $in_progress = '';       // Last hook called.  Prevents loops.
     public $s_cache = array();  // Array of previously unserialized settings
     public $version_numbers = array(); // To track the version of an extension
+    public $updated_versions = array(); // Only migrations completed during this request.
+    private $original_settings = [];
 
     /**
-     * Constructor
+     * Load active hooks and the earliest pending version for each class.
      */
     public function __construct()
     {
@@ -31,6 +33,7 @@ class EE_Extensions
 
             if ($query->num_rows() > 0) {
                 $this->extensions = array();
+                $firstId = [];
 
                 foreach ($query->result_array() as $row) {
                     // Calls are unique for class & priority. Multiple extensions may
@@ -41,11 +44,19 @@ class EE_Extensions
                     // only the last one in will run.
 
                     // force the classname to conform to standard casing
-                    $row['class'] = ucfirst(strtolower($row['class']));
+                    $class = ucfirst(strtolower($row['class']));
 
-                    $this->extensions[$row['hook']][$row['priority']][$row['class']] = array($row['method'], $row['settings'], $row['version']);
+                    $this->extensions[$row['hook']][$row['priority']][$class] = array($row['method'], $row['settings'], $row['version']);
 
-                    $this->version_numbers[$row['class']] = $row['version'];
+                    $current = $this->version_numbers[$class] ?? null;
+                    if ($current === null || version_compare($row['version'], $current, '<')) {
+                        $this->version_numbers[$class] = $row['version'];
+                    }
+
+                    if (! empty($row['settings']) && $row['extension_id'] < ($firstId[$class] ?? PHP_INT_MAX)) {
+                        $firstId[$class] = $row['extension_id'];
+                        $this->original_settings[$class] = $row['settings'];
+                    }
                 }
             }
         }
@@ -133,7 +144,14 @@ class EE_Extensions
     }
 
     /**
-     * Call an extension on a single item in the extensions array
+     * Dispatch a registered hook after any pending extension migration.
+     *
+     * @param string $class
+     * @param string $which
+     * @param array $metadata
+     * @param array $args
+     * @return mixed
+     * @throws \Throwable
      */
     public function call_class($class, $which, $metadata, $args = array())
     {
@@ -202,11 +220,15 @@ class EE_Extensions
         if (isset($this->s_cache[$class_name])) {
             $settings = $this->s_cache[$class_name];
         } else {
-            $settings = ($metadata['1'] == '') ? '' : strip_slashes(unserialize($metadata['1']));
+            // When an installer changes only the serialization depth, keep the original constructor input.
+            $raw = $metadata[1];
+            $original = $this->original_settings[$class_name] ?? $raw;
+            if ($raw !== $original && (serialize($raw) === $original || serialize($original) === $raw)) {
+                $raw = $original;
+            }
+            $settings = ($raw == '') ? '' : strip_slashes(unserialize($raw));
             $this->s_cache[$class_name] = $settings;
         }
-
-        $version = $metadata['2'];
 
         //  Call the class(s)
         //  Each method could easily have its own settings,
@@ -218,6 +240,9 @@ class EE_Extensions
             $update = call_user_func(array($obj, 'update_extension'), $this->version_numbers[$class_name]);
 
             $this->version_numbers[$class_name] = $obj->version;  // reset master
+            if ($update !== false) {
+                $this->updated_versions[$class_name] = $obj->version;
+            }
         }
 
         //  Call Method and Store Returned Data
