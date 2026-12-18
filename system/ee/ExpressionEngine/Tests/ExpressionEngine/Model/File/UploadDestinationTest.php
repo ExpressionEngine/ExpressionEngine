@@ -54,6 +54,36 @@ class UploadDestinationTest extends TestCase
         }
     }
 
+    /**
+     * getFileByPath() must not return a file whose name only matches when
+     * capital letters are ignored: on a case-sensitive server it is a
+     * different file.
+     */
+    public function testGetFileByPathOnlyReturnsExactNameMatches()
+    {
+        $upper = (object) ['file_id' => 1, 'file_name' => 'GUIDE.PDF'];
+        $lower = (object) ['file_id' => 2, 'file_name' => 'guide.pdf'];
+        $destination = new UploadDestinationWithManipulations(new Collection(array()));
+
+        $this->mockFileLookup(array($upper));
+        $this->assertNull($destination->getFileByPath('guide.pdf'));
+
+        $this->mockFileLookup(array($upper, $lower));
+        $this->assertSame($lower, $destination->getFileByPath('guide.pdf'));
+    }
+
+    private function mockFileLookup(array $results)
+    {
+        $query = m::mock();
+        $query->shouldReceive('filter')->with('upload_location_id', 7)->once()->andReturnSelf();
+        $query->shouldReceive('filter')->with('directory_id', 0)->once()->andReturnSelf();
+        $query->shouldReceive('filter')->with('file_name', 'guide.pdf')->once()->andReturnSelf();
+        $query->shouldReceive('all')->once()->andReturn(new Collection($results));
+        $model = m::mock(Facade::class);
+        $model->shouldReceive('get')->with('FileSystemEntity')->once()->andReturn($query);
+        ee()->setMock('Model', $model);
+    }
+
     public function keptManipulationsProvider()
     {
         return array(

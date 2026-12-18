@@ -2679,6 +2679,40 @@ class FileFieldFieldTest extends TestCase
     }
 
     /**
+     * Ensure name lookups skip files whose name only matches when capital
+     * letters are ignored. A record named BROCHURE.PDF must not be used for
+     * {filedir_9}brochure.pdf: its URL points at a different file.
+     *
+     * @return void
+     */
+    public function testGetFileIgnoresFilesWhoseNameOnlyMatchesIgnoringCase(): void
+    {
+        $filters = [
+            ['field' => 'file_name', 'operator' => 'IN', 'value' => ['brochure.pdf']],
+            ['field' => 'upload_location_id', 'operator' => 'IN', 'value' => ['9']],
+        ];
+        $key = $this->modelServiceMock->buildFileFilterKey($filters);
+        $upper = new FileFieldCachedModelRecordMock([
+            'file_id' => 76,
+            'file_name' => 'BROCHURE.PDF',
+            'upload_location_id' => 9,
+        ]);
+        $lower = new FileFieldCachedModelRecordMock([
+            'file_id' => 77,
+            'file_name' => 'brochure.pdf',
+            'upload_location_id' => 9,
+        ]);
+
+        $this->subject->_files = [];
+        $this->modelServiceMock->fileResultsAllByFilterKey[$key] = [$upper];
+        $this->assertNull($this->subject->get_file('brochure.pdf', '9'));
+
+        $this->subject->_files = [];
+        $this->modelServiceMock->fileResultsAllByFilterKey[$key] = [$upper, $lower];
+        $this->assertSame(77, $this->subject->get_file('brochure.pdf', '9')['file_id']);
+    }
+
+    /**
      * Ensure get_file still performs name lookups when the legacy cache container is null.
      *
      * @return void
@@ -3522,7 +3556,7 @@ class FileFieldFieldTest extends TestCase
             ['field' => 'upload_location_id', 'operator' => '=', 'value' => '9'],
             ['field' => 'site_id', 'operator' => 'IN', 'value' => [0, 51]],
         ];
-        $this->modelServiceMock->fileResultsByFilterKey[$this->modelServiceMock->buildFileFilterKey($filters)] = $expected;
+        $this->modelServiceMock->fileResultsAllByFilterKey[$this->modelServiceMock->buildFileFilterKey($filters)] = [$expected];
 
         $result = $subject->getFileModelForFieldData('{filedir_9}spec sheet.pdf');
 
@@ -3557,10 +3591,37 @@ class FileFieldFieldTest extends TestCase
                 'id' => null,
                 'with' => ['UploadDestination'],
                 'filters' => $filters,
-                'as_model' => true,
             ]],
-            $this->modelServiceMock->firstCalls
+            $this->modelServiceMock->allCalls
         );
+    }
+
+    /**
+     * Ensure a filedir payload only resolves to a file whose name matches
+     * exactly: the query ignores capital letters, but SPEC.PDF and spec.pdf
+     * are different files on a case-sensitive server.
+     *
+     * @return void
+     */
+    public function testGetFileModelForFieldDataIgnoresFilesWhoseNameOnlyMatchesIgnoringCase(): void
+    {
+        $subject = new \File_field();
+        ee()->config->setItem('site_id', 1);
+
+        $filters = [
+            ['field' => 'file_name', 'operator' => '=', 'value' => 'spec.pdf'],
+            ['field' => 'upload_location_id', 'operator' => '=', 'value' => '9'],
+            ['field' => 'site_id', 'operator' => 'IN', 'value' => [0, 1]],
+        ];
+        $key = $this->modelServiceMock->buildFileFilterKey($filters);
+        $upper = (object) ['file_name' => 'SPEC.PDF'];
+        $lower = (object) ['file_name' => 'spec.pdf'];
+
+        $this->modelServiceMock->fileResultsAllByFilterKey[$key] = [$upper];
+        $this->assertNull($subject->getFileModelForFieldData('{filedir_9}spec.pdf'));
+
+        $this->modelServiceMock->fileResultsAllByFilterKey[$key] = [$upper, $lower];
+        $this->assertSame($lower, $subject->getFileModelForFieldData('{filedir_9}spec.pdf'));
     }
 
     /**

@@ -139,6 +139,29 @@ class FileSystemEntity extends ContentModel
     }
 
     /**
+     * Pick the file whose name matches exactly, capital letters included.
+     *
+     * Queries on file_name ignore case unless filesystem_case_sensitive is
+     * set (#4566), but Photo.jpg and photo.jpg are different files on most
+     * servers. Code that looks a file up by name passes the query's results
+     * through this so it never uses a file whose name only differs by case.
+     *
+     * @param iterable $files Files from a query that filtered on file_name
+     * @param string $name The name that was looked up
+     * @return FileSystemEntity|null
+     */
+    public static function exactNameMatch($files, $name)
+    {
+        foreach ($files as $file) {
+            if ((string) $file->file_name === (string) $name) {
+                return $file;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * A link back to the owning group object.
      *
      * @return  Structure   A link back to the Structure object that defines

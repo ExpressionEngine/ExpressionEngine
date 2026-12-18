@@ -8,6 +8,8 @@
  * @license   https://expressionengine.com/license Licensed under Apache License, Version 2.0
  */
 
+use ExpressionEngine\Model\File\FileSystemEntity;
+
 /**
  * Filemanager
  */
@@ -1913,10 +1915,13 @@ class Filemanager
         /* -------------------------------------------*/
 
         if (bool_config_item('channel_form_overwrite')) {
-            $original = ee('Model')->get('File')
-                ->filter('file_name', $clean_filename)
-                ->filter('upload_location_id', $dir['id'])
-                ->first();
+            $original = FileSystemEntity::exactNameMatch(
+                ee('Model')->get('File')
+                    ->filter('file_name', $clean_filename)
+                    ->filter('upload_location_id', $dir['id'])
+                    ->all(),
+                $clean_filename
+            );
 
             if ($original && $original->uploaded_by_member_id == ee()->session->userdata('member_id')) {
                 $config['overwrite'] = true;
@@ -2102,11 +2107,14 @@ class Filemanager
         // If they renamed, we need to be sure the NEW name doesn't conflict
         if ($replace_file_name != '' && $new_file_name != $replace_file_name) {
             if ($upload_directory->getFilesystem()->exists($path . $new_file_name)) {
-                $replace_data = ee('Model')->get('File')
-                    ->filter('file_name', $new_file_name)
-                    ->filter('directory_id', $previous_data->directory_id)
-                    ->filter('upload_location_id', $upload_directory->id)
-                    ->first();
+                $replace_data = FileSystemEntity::exactNameMatch(
+                    ee('Model')->get('File')
+                        ->filter('file_name', $new_file_name)
+                        ->filter('directory_id', $previous_data->directory_id)
+                        ->filter('upload_location_id', $upload_directory->id)
+                        ->all(),
+                    $new_file_name
+                );
 
                 if ($replace_data) {
                     return array(
@@ -2191,10 +2199,13 @@ class Filemanager
     public function _replace_file($new_file, $file_name, $directory_id)
     {
         // Get the ID of the existing file
-        $existing_file = ee('Model')->get('File')
-            ->filter('file_name', '=', $file_name)
-            ->filter('upload_location_id', '=', $directory_id)
-            ->first();
+        $existing_file = FileSystemEntity::exactNameMatch(
+            ee('Model')->get('File')
+                ->filter('file_name', '=', $file_name)
+                ->filter('upload_location_id', '=', $directory_id)
+                ->all(),
+            $file_name
+        );
 
         // Delete the existing file's raw files, but leave the database record
         $upload_directory = $this->fetch_upload_dir_prefs($directory_id);
