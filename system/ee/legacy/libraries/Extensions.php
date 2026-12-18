@@ -8,6 +8,9 @@
  * @license   https://expressionengine.com/license Licensed under Apache License, Version 2.0
  */
 
+use ExpressionEngine\Library\Data\Collection;
+use ExpressionEngine\Model\Addon\Extension;
+
 /**
  * Core Extensions
  */
@@ -235,9 +238,20 @@ class EE_Extensions
         //  so we have to send the settings each time
         $obj = new $class_name($settings);
 
-        // Update Extension First?
-        if (version_compare($obj->version, $this->version_numbers[$class_name], '>') && method_exists($obj, 'update_extension') === true) {
-            $update = call_user_func(array($obj, 'update_extension'), $this->version_numbers[$class_name]);
+        $currentVersion = $this->version_numbers[$class_name];
+        if (version_compare($obj->version, $currentVersion, '>') && method_exists($obj, 'update_extension') === true) {
+            // CP and CLI skip migrations completed here, including those for disabled hooks.
+            $hooks = ee('db')->select('version')
+                ->where('class', $class_name)
+                ->get('extensions')
+                ->result();
+
+            $oldestVersion = Extension::oldestVersion(new Collection($hooks));
+            if ($oldestVersion !== null && version_compare($oldestVersion, $currentVersion, '<')) {
+                $currentVersion = $oldestVersion;
+            }
+
+            $update = call_user_func(array($obj, 'update_extension'), $currentVersion);
 
             $this->version_numbers[$class_name] = $obj->version;  // reset master
             if ($update !== false) {

@@ -142,6 +142,38 @@ class ExtensionsTest extends TestCase
     }
 
     /**
+     * An early hook must cover pending migrations on disabled hooks of the same class.
+     *
+     * @return void
+     */
+    public function testRuntimeIncludesOlderDisabledHooksWhenMigrating(): void
+    {
+        $extensions = $this->runtime('', '', '1.5');
+
+        // The initial dispatch query only returns enabled hooks.
+        ee()->db->rows[] = ['class' => 'Runtime_fixture_ext', 'enabled' => 'n', 'version' => '1.0'];
+        ee()->db->rows[] = ['class' => 'Other_ext', 'enabled' => 'n', 'version' => '0.9'];
+
+        $this->assertSame('1.5', $extensions->version_numbers['Runtime_fixture_ext']);
+        $this->assertSame('1.0', $extensions->call('first')->updatedFrom);
+        $this->assertSame('2.0', $extensions->updated_versions['Runtime_fixture_ext']);
+        $this->assertNull($extensions->call('second')->updatedFrom);
+    }
+
+    /**
+     * A module may advance hook versions between startup and dispatch.
+     *
+     * @return void
+     */
+    public function testRuntimeKeepsEarlierActiveVersionWhenStoredVersionsAdvance(): void
+    {
+        $extensions = $this->runtime('', '', '1.0');
+        ee()->db->setRows([['class' => 'Runtime_fixture_ext', 'enabled' => 'y', 'version' => '2.0']]);
+
+        $this->assertSame('1.0', $extensions->call('first')->updatedFrom);
+    }
+
+    /**
      * A declined migration must not be recorded as completed.
      *
      * @return void
