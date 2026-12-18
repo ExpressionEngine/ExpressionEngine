@@ -10,6 +10,9 @@
 
 namespace ExpressionEngine\Service\Addon;
 
+use ExpressionEngine\Library\String\Str;
+use ExpressionEngine\Model\Addon\Extension as ExtensionModel;
+
 /**
  * Add-on Installer Service
  */
@@ -67,8 +70,11 @@ class Installer
     }
 
     /**
-     * Module updater
+     * Update module actions, hook registrations and migrations.
+     *
+     * @param string $current
      * @return bool
+     * @throws \Throwable
      */
     public function update($current = '')
     {
@@ -96,7 +102,6 @@ class Installer
             }
         }
 
-        // Run the ext updater
         $this->activate_extension();
 
         ee('Migration')->migrateAllByType($this->shortname);
@@ -148,41 +153,243 @@ class Installer
      */
     public function activate_extension()
     {
-        // If we don't have the extension class, return false
+        return $this->registerExtensionHooks();
+    }
+
+    /**
+     * Register declared extension hooks without overwriting existing installed state.
+     *
+     * @return bool Whether the add-on provides an extension.
+     * @throws \Throwable
+     */
+    protected function registerExtensionHooks()
+    {
         if (! $this->addon->hasExtension()) {
             return false;
         }
 
-        $classname = $this->addon->getExtensionClass();
+        if (empty($this->methods)) {
+            return true;
+        }
 
-        // Loop through each extension and insert it if it doesnt exist, update if it does
+        $class = $this->addon->getExtensionClass();
+        $installed = ee('Model')->get('Extension')
+            ->filter('class', $class)
+            ->order('extension_id', 'asc')
+            ->all();
+
+        $unmatched = $installed->asArray();
+        $firstInstalled = $installed->first();
+        $extensionEnabled = ! $firstInstalled || in_array(true, $installed->pluck('enabled'), true);
+        $defaultSettings = ExtensionModel::savedSettings($installed, $this->settings);
+
+        // Pass 1: Keep exact (hook, method, priority) matches untouched.
+        $occupied = [];
+        $pending = [];
         foreach ($this->methods as $method) {
-            $ext = [
-                'class' => $classname,
-                'method' => isset($method['method']) ? $method['method'] : $method['hook'],
+            $decl = [
                 'hook' => $method['hook'],
-                'settings' => serialize($this->settings),
-                'priority' => isset($method['priority']) ? (int) $method['priority'] : 10,
-                'version' => $this->addon->getVersion(),
-                'enabled' => (isset($method['enabled']) && in_array($method['enabled'], ['n', false])) ? 'n' : 'y'
+                'method' => $method['method'] ?? $method['hook'],
+                'priority' => (int) ($method['priority'] ?? 10),
+                'enabled' => $this->isDeclaredHookEnabled($method),
             ];
 
-            // Get the extension as a model
-            $extensionModel = ee('Model')->get('Extension')
-                ->filter('class', $ext['class'])
-                ->filter('hook', $ext['hook'])
-                ->first();
+            $matched = false;
+            foreach ($unmatched as $key => $row) {
+                if (
+                    $row->hook === $decl['hook']
+                    && $row->method === $decl['method']
+                    && (int) $row->priority === $decl['priority']
+                ) {
+                    $occupied[$row->hook][(int) $row->priority] = true;
+                    unset($unmatched[$key]);
+                    $matched = true;
+                    break;
+                }
+            }
 
-            if (!empty($extensionModel)) {
-                // If we found an extension matching this one, update it
-                $extensionModel->set($ext)->save();
-            } else {
-                // If we didnt find a matching Extension, lets just insert it
-                ee('Model')->make('Extension', $ext)->save();
+            if (! $matched) {
+                $pending[] = $decl;
             }
         }
 
+        // Pass 2: Pair remaining declarations with existing (hook, method) rows that moved, or mark as new.
+        $moves = [];
+        $inserts = [];
+        foreach ($pending as $decl) {
+            $moved = null;
+            foreach ($unmatched as $key => $row) {
+                if ($row->hook === $decl['hook'] && $row->method === $decl['method']) {
+                    $moved = $row;
+                    unset($unmatched[$key]);
+                    break;
+                }
+            }
+
+            if ($moved) {
+                $moves[] = ['row' => $moved] + $decl;
+            } else {
+                $inserts[] = $decl;
+            }
+        }
+
+        // Prefer same-priority replacements before matching callbacks that also moved.
+        $hasUpdater = method_exists($class, 'update_extension');
+        $pendingHooks = array_column($inserts, 'hook', 'hook');
+        $removed = [];
+        $slots = [];
+        foreach ($unmatched as $key => $row) {
+            if (! isset($pendingHooks[$row->hook])) {
+                continue;
+            }
+
+            $missing = $this->isRemovedCallback($class, $row->method);
+            if ($missing) {
+                $removed[$row->hook][$key] = $row;
+            }
+            if ($missing || ! $hasUpdater) {
+                $slots[$row->hook][(int) $row->priority] = $key;
+            }
+        }
+
+        foreach ($inserts as $index => $decl) {
+            $key = $slots[$decl['hook']][$decl['priority']] ?? null;
+            if ($key !== null && isset($unmatched[$key])) {
+                $moves[] = ['row' => $unmatched[$key]] + $decl;
+                unset($unmatched[$key], $removed[$decl['hook']][$key], $inserts[$index]);
+            }
+        }
+
+        foreach ($inserts as $index => $decl) {
+            if (! empty($removed[$decl['hook']])) {
+                $key = array_key_first($removed[$decl['hook']]);
+                $moves[] = ['row' => $unmatched[$key]] + $decl;
+                unset($unmatched[$key], $removed[$decl['hook']][$key], $inserts[$index]);
+            }
+        }
+
+        // Unmatched installed rows stay put; defer any move targeting an occupied (hook, priority) slot
+        // or colliding with another move targeting the same slot.
+        foreach ($unmatched as $row) {
+            $occupied[$row->hook][(int) $row->priority] = true;
+        }
+
+        $moveTargets = [];
+        foreach ($moves as $key => $move) {
+            $row = $move['row'];
+            if (isset($moveTargets[$row->hook][$move['priority']])) {
+                $occupied[$row->hook][(int) $row->priority] = true;
+                unset($moves[$key]);
+                continue;
+            }
+            $moveTargets[$row->hook][$move['priority']] = true;
+        }
+
+        do {
+            $blocked = false;
+            foreach ($moves as $key => $move) {
+                $row = $move['row'];
+                if (isset($occupied[$row->hook][$move['priority']])) {
+                    $occupied[$row->hook][(int) $row->priority] = true;
+                    unset($moves[$key]);
+                    $blocked = true;
+                }
+            }
+        } while ($blocked);
+
+        foreach ($moves as $move) {
+            $row = $move['row'];
+            $occupied[$row->hook][$move['priority']] = true;
+            if ($row->method !== $move['method']) {
+                $row->method = $move['method'];
+                $row->enabled = $row->enabled && $move['enabled'];
+            }
+            $row->priority = $move['priority'];
+            $row->save();
+        }
+
+        // Only an extension activating itself should finalize its version before CP/CLI runs.
+        $standalone = $this instanceof $class;
+        $defaultVersion = $standalone || ! $firstInstalled ? $this->addon->getVersion() : $firstInstalled->version;
+
+        foreach ($inserts as $decl) {
+            if (isset($occupied[$decl['hook']][$decl['priority']])) {
+                continue;
+            }
+            $occupied[$decl['hook']][$decl['priority']] = true;
+
+            ee('Model')->make('Extension', [
+                'class' => $class,
+                'hook' => $decl['hook'],
+                'method' => $decl['method'],
+                'priority' => $decl['priority'],
+                'settings' => $defaultSettings,
+                'version' => $defaultVersion,
+                'enabled' => $extensionEnabled && $decl['enabled'],
+            ])->save();
+        }
+
+        if ($standalone) {
+            ExtensionModel::saveVersions($installed, $defaultVersion);
+        }
+
         return true;
+    }
+
+    /**
+     * Detect removed callbacks without invoking custom constructors or dispatchers.
+     *
+     * @param string $class
+     * @param string $method
+     * @return bool
+     * @throws \ReflectionException
+     */
+    private function isRemovedCallback($class, $method)
+    {
+        if (! class_exists($class)) {
+            return false;
+        }
+
+        $extension = new \ReflectionClass($class);
+        if ($extension->hasMethod($method) && $extension->getMethod($method)->isPublic()) {
+            return false;
+        }
+        if (! $extension->hasMethod('__call')) {
+            return true;
+        }
+
+        if (
+            $extension->getConstructor()
+            || $extension->getMethod('__call')->getDeclaringClass()->getName() !== Extension::class
+            || $extension->getMethod('buildObject')->getDeclaringClass()->getName() !== Extension::class
+        ) {
+            return false;
+        }
+
+        try {
+            $namespace = (new $class())->getRouteNamespace();
+        } catch (Exceptions\ControllerException $e) {
+            return false;
+        }
+
+        return ! class_exists($namespace . '\\Extensions\\' . Str::studly($method));
+    }
+
+    /**
+     * Interpret an optional 'enabled' flag in a hook declaration.
+     *
+     * @param array $method Hook declaration from $this->methods.
+     * @return bool
+     */
+    private function isDeclaredHookEnabled(array $method)
+    {
+        if (! isset($method['enabled'])) {
+            return true;
+        }
+
+        $flag = $method['enabled'];
+
+        return (bool) $flag && $flag !== 'n' && $flag !== 'N';
     }
 
     /**

@@ -13,6 +13,7 @@ namespace ExpressionEngine\Controller\Addons;
 use CP_Controller;
 use Michelf\MarkdownExtra;
 use ExpressionEngine\Library\CP\Table;
+use ExpressionEngine\Model\Addon\Extension;
 use ExpressionEngine\Service\Addon\Mcp;
 
 /**
@@ -339,10 +340,11 @@ class Addons extends CP_Controller
     }
 
     /**
-     * Updates an add-on
+     * Update the selected add-ons and their installed components.
      *
-     * @param string $addon The name of the add-on to update
+     * @param string|string[] $addons
      * @return void
+     * @throws \Throwable
      */
     public function update($addons)
     {
@@ -368,6 +370,7 @@ class Addons extends CP_Controller
 
             $addon_info->updateConsentRequests();
 
+            $module_update_failed = false;
             $module = $this->getModule($addon);
             if (
                 ! empty($module)
@@ -395,9 +398,12 @@ class Addons extends CP_Controller
 
                         $updated[$party][$addon] = $name;
                     }
+                } else {
+                    $module_update_failed = true;
                 }
             }
 
+            $fieldtype_update_failed = false;
             $fieldtype = $this->getFieldtype($addon);
             if (
                 ! empty($fieldtype)
@@ -427,31 +433,62 @@ class Addons extends CP_Controller
                     if (! isset($updated[$party][$addon])) {
                         $updated[$party][$addon] = $fieldtype['name'];
                     }
+                } else {
+                    $fieldtype_update_failed = true;
                 }
             }
 
-            $extension = $this->getExtension($addon);
+            $allow_extensions = ee()->config->item('allow_extensions') == 'y';
+            $extension = $this->getExtension($addon, true);
             if (
                 ! empty($extension)
                 && $extension['installed'] === true
-                && array_key_exists('update', $extension)
+                && version_compare($addon_info->getVersion(), $extension['version'], '>')
+                && ((! $module_update_failed && ! $fieldtype_update_failed) || array_key_exists('update', $extension))
             ) {
                 $class = $addon_info->getExtensionClass();
+                $hasUpdater = method_exists($class, 'update_extension');
 
-                $class_name = $extension['class'];
-                $Extension = new $class();
-                $Extension->update_extension($extension['version']);
-                ee()->extensions->version_numbers[$class_name] = $addon_info->getVersion();
+                if ($allow_extensions || ! $hasUpdater) {
+                    $class_name = $extension['class'];
+                    $wasDisabled = ! $extension['enabled'];
 
-                $model = ee('Model')->get('Extension')
-                    ->filter('class', $class_name)
-                    ->all();
+                    $runtimeVersion = ee()->extensions->updated_versions[$class_name] ?? $extension['version'];
+                    if (
+                        $allow_extensions
+                        && $hasUpdater
+                        && version_compare($addon_info->getVersion(), $runtimeVersion, '>')
+                    ) {
+                        $updateFromVersion = version_compare($runtimeVersion, $extension['version'], '>')
+                            ? $runtimeVersion
+                            : $extension['version'];
 
-                $model->version = $addon_info->getVersion();
-                $model->save();
+                        try {
+                            $Extension = new $class($extension['settings']);
+                            $Extension->update_extension($updateFromVersion);
+                        } catch (\Throwable $e) {
+                            if ($wasDisabled) {
+                                $disabledHooks = ee('Model')->get('Extension')
+                                    ->filter('class', $class_name)
+                                    ->all();
+                                $disabledHooks->enabled = false;
+                                $disabledHooks->save();
+                            }
 
-                if (! isset($updated[$party][$addon])) {
-                    $updated[$party][$addon] = $extension['name'];
+                            throw $e;
+                        }
+                    }
+                    ee()->extensions->version_numbers[$class_name] = $addon_info->getVersion();
+
+                    $hooks = ee('Model')->get('Extension')
+                        ->filter('class', $class_name)
+                        ->all();
+
+                    Extension::saveVersions($hooks, $addon_info->getVersion(), $wasDisabled);
+
+                    if (! isset($updated[$party][$addon])) {
+                        $updated[$party][$addon] = $extension['name'];
+                    }
                 }
             }
 
@@ -1301,6 +1338,7 @@ class Addons extends CP_Controller
      * Get data on an extension
      *
      * @param   string $name   The add-on name
+     * @param   bool $ignore_config Include installed metadata when extensions are disabled.
      * @return  array       Add-on data in the following format:
      *   e.g. 'developer'    => 'native',
      *        'version'      => '--',
@@ -1312,9 +1350,10 @@ class Addons extends CP_Controller
      *        'enabled'      => NULL|TRUE|FALSE
      *        'settings_url' => '' (optional)
      */
-    private function getExtension($name)
+    private function getExtension($name, $ignore_config = false)
     {
-        if (ee()->config->item('allow_extensions') != 'y') {
+        $allow_extensions = ee()->config->item('allow_extensions') == 'y';
+        if (! $ignore_config && ! $allow_extensions) {
             return array();
         }
 
@@ -1345,14 +1384,19 @@ class Addons extends CP_Controller
             'class' => $class_name,
         );
 
-        $extension = ee('Model')->get('Extension')
+        $hooks = ee('Model')->get('Extension')
             ->filter('class', $class_name)
-            ->first();
+            ->order('extension_id', 'asc')
+            ->all();
 
-        if ($extension) {
-            $data['version'] = $extension->version;
+        if ($hooks->count()) {
+            $data['version'] = Extension::oldestVersion($hooks);
             $data['installed'] = true;
-            $data['enabled'] = $extension->enabled;
+            $data['enabled'] = in_array(true, $hooks->pluck('enabled'), true);
+
+            if (! $allow_extensions) {
+                return $data;
+            }
 
             ee()->load->add_package_path($info->getPath());
 
@@ -1374,10 +1418,12 @@ class Addons extends CP_Controller
                 }
             }
 
+            $data['settings'] = Extension::savedSettings($hooks);
+
             // Get some details on the extension
-            $ext_obj = new $class_name($extension->settings);
+            $ext_obj = new $class_name($data['settings']);
             if (
-                version_compare($info->getVersion(), $extension->version, '>')
+                version_compare($info->getVersion(), $data['version'], '>')
                 && method_exists($ext_obj, 'update_extension') === true
             ) {
                 $data['update'] = $info->getVersion();

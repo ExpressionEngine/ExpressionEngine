@@ -11,6 +11,7 @@
 namespace ExpressionEngine\Service\Addon;
 
 use ExpressionEngine\Core\Provider;
+use ExpressionEngine\Model\Addon\Extension as ExtensionModel;
 
 /**
  * Add-on Service
@@ -171,9 +172,9 @@ class Addon
     }
 
     /**
-     * Get the installed version
+     * Get the installed version, using the oldest hook for extension-only add-ons.
      *
-     * @return string|NULL NULL if not installed or a version string
+     * @return string|null
      */
     public function getInstalledVersion()
     {
@@ -205,12 +206,12 @@ class Addon
         if ($this->hasExtension()) {
             $class = ucfirst($this->shortname) . '_ext';
 
-            $addon = ee('Model')->get('Extension')
+            $hooks = ee('Model')->get('Extension')
                 ->fields('version')
                 ->filter('class', $class)
-                ->first();
+                ->all();
 
-            return $addon->version;
+            return ExtensionModel::oldestVersion($hooks);
         }
 
         // Plugin

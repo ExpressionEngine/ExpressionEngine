@@ -10,7 +10,7 @@
 
 namespace ExpressionEngine\Model\Addon;
 
-use InvalidArgumentException;
+use ExpressionEngine\Library\Data\Collection;
 use ExpressionEngine\Service\Model\Model;
 
 /**
@@ -55,9 +55,95 @@ class Extension extends Model
         $this->setRawProperty('settings', serialize($settings));
     }
 
+    /**
+     * Read the settings stored on this hook.
+     *
+     * @return mixed
+     */
     public function get__settings()
     {
-        return unserialize($this->settings);
+        if ($this->settings === null || $this->settings === '') {
+            return [];
+        }
+
+        $settings = @unserialize($this->settings);
+
+        // Unwrap legacy double-serialized array settings written by pre-fix Installer / migrations.
+        if (is_string($settings) && strncmp($settings, 'a:', 2) === 0) {
+            $unwrapped = @unserialize($settings);
+            if (is_array($unwrapped)) {
+                return $unwrapped;
+            }
+        }
+
+        return $settings;
+    }
+
+    /**
+     * Find the earliest version still installed for this extension.
+     *
+     * @param Collection $hooks
+     * @return string|null
+     */
+    public static function oldestVersion(Collection $hooks)
+    {
+        $oldest = null;
+        foreach ($hooks as $hook) {
+            if ($oldest === null || version_compare($hook->version, $oldest, '<')) {
+                $oldest = $hook->version;
+            }
+        }
+
+        return $oldest;
+    }
+
+    /**
+     * Advance older hooks and restore a disabled extension after its updater ran.
+     *
+     * @param Collection $hooks
+     * @param string $version
+     * @param bool $wasDisabled
+     * @return void
+     * @throws \Throwable
+     */
+    public static function saveVersions(Collection $hooks, $version, $wasDisabled = false)
+    {
+        foreach ($hooks as $hook) {
+            $upgrade = version_compare($version, $hook->version, '>');
+            if ($upgrade) {
+                $hook->setProperty('version', $version);
+            }
+            if ($wasDisabled) {
+                $hook->disable();
+            }
+            if ($upgrade || $wasDisabled) {
+                $hook->save();
+            }
+        }
+    }
+
+    /**
+     * Prefer active settings because the Control Panel only updates enabled hooks.
+     *
+     * @param Collection $hooks
+     * @param mixed $fallback
+     * @return mixed
+     */
+    public static function savedSettings(Collection $hooks, $fallback = [])
+    {
+        $enabled = in_array(true, $hooks->pluck('enabled'), true);
+        foreach ($hooks as $hook) {
+            if ($hook->getProperty('enabled') !== $enabled || ! $hook->getRawProperty('settings')) {
+                continue;
+            }
+
+            $settings = $hook->getProperty('settings');
+            if ($settings !== false && $settings !== null && $settings !== '') {
+                return $settings;
+            }
+        }
+
+        return $fallback;
     }
 }
 
