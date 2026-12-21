@@ -19,6 +19,51 @@ namespace {
         }
     }
 
+    class Installer_custom_router_ext extends Installer_routed_ext
+    {
+        /**
+         * Accept saved settings, as Wyvern does.
+         *
+         * @param array $settings
+         */
+        public function __construct($settings = [])
+        {
+        }
+
+        /**
+         * Dispatch through EE's route builder and skip missing routes.
+         *
+         * @param string $method
+         * @param array $params
+         * @return mixed
+         */
+        public function __call($method, $params)
+        {
+            if (! class_exists($this->buildObject($method))) {
+                return null;
+            }
+
+            return parent::__call($method, $params);
+        }
+
+        /**
+         * Leave declared hook changes to the installer.
+         *
+         * @param string $current
+         * @return bool
+         */
+        public function update_extension($current = '')
+        {
+            return true;
+        }
+    }
+
+    class Installer_missing_provider_ext extends Installer_custom_router_ext
+    {
+        protected $route_namespace = '';
+        protected $addon_name = 'installer_fixture';
+    }
+
     class Installer_callbacks_ext
     {
         /**
@@ -75,6 +120,31 @@ namespace InstallerFixture\Extensions {
         {
         }
     }
+    class OtherRoute extends NewName
+    {
+    }
+
+    class RequiredArgs extends \ExpressionEngine\Service\Addon\Controllers\Extension\AbstractRoute
+    {
+        /**
+         * Simulate a route that the standard dispatcher cannot construct.
+         *
+         * @param string $dependency
+         */
+        public function __construct($dependency)
+        {
+        }
+
+        /**
+         * Handle the hook after construction.
+         *
+         * @return void
+         */
+        public function process()
+        {
+        }
+    }
+
 }
 
 namespace ExpressionEngine\Tests\Service\Addon {
@@ -340,12 +410,13 @@ class InstallerHooksTest extends TestCase
      * @param int $priority Priority of the replacement callback.
      * @param bool $enabled Saved state of the removed callback.
      * @param bool $declaredEnabled Default state of the replacement callback.
+     * @param string $hook Name of the hook with the removed callback.
      * @return void
      */
-    public function testUpdateReplacesRemovedCallback(string $class, int $priority, bool $enabled, bool $declaredEnabled = true)
+    public function testUpdateReplacesRemovedCallback(string $class, int $priority, bool $enabled, bool $declaredEnabled = true, string $hook = 'sessions_end')
     {
         $this->extensionClass = $class;
-        $this->declareMethods([5 => 'oldName', 10 => 'removedName']);
+        $this->declareMethods([5 => 'oldName', 10 => 'removedName'], $hook);
         $this->installer->activate_extension();
         [$manual, $removed] = $this->rows;
         $removed->version = '1.0';
@@ -353,7 +424,7 @@ class InstallerHooksTest extends TestCase
         $removed->enabled = $enabled;
         $this->savedPriorities = [];
 
-        $this->declareMethods([$priority => 'newName']);
+        $this->declareMethods([$priority => 'newName'], $hook);
         $this->installer->methods[0]['enabled'] = $declaredEnabled;
         $this->assertTrue($this->installer->update('1.0'));
 
@@ -382,6 +453,69 @@ class InstallerHooksTest extends TestCase
             'opt-in replacement' => ['Installer_callbacks_ext', 20, true, false],
             'private callback' => ['Installer_private_ext', 20, true],
             'missing EE route' => ['Installer_routed_ext', 20, true],
+            'missing same-priority route with custom dispatch' => ['Installer_custom_router_ext', 10, true, true, 'newName'],
+        ];
+    }
+
+    /**
+     * Replace custom-dispatched callbacks only at their stored priority.
+     *
+     * @return void
+     */
+    public function testUpdateKeepsSamePriorityReplacementFromMovingADuplicateRow()
+    {
+        $this->extensionClass = 'Installer_custom_router_ext';
+        $this->declareMethods([10 => 'oldDisabled', 15 => 'removedName'], 'newName');
+        $this->installer->activate_extension();
+        [$disabled, $active] = $this->rows;
+        $disabled->enabled = false;
+        $active->priority = 10;
+
+        $this->declareMethods([10 => 'newName', 20 => 'otherRoute'], 'newName');
+        $this->assertTrue($this->installer->update('1.0'));
+
+        $this->assertSame($disabled, $this->rows[0]);
+        $this->assertSame($active, $this->rows[1]);
+        $this->assertSame(['oldDisabled', 'removedName', 'otherRoute'], array_column($this->rows, 'method'));
+        $this->assertSame([10, 10, 20], array_column($this->rows, 'priority'));
+        $this->assertSame([false, true, true], array_column($this->rows, 'enabled'));
+    }
+
+    /**
+     * Keep the installed callback when the installer cannot resolve a usable route.
+     *
+     * @dataProvider unavailableReplacementRoutes
+     * @param string $class
+     * @param string $hook
+     * @return void
+     */
+    public function testUpdateKeepsCallbackWhenReplacementRouteIsUnavailable(string $class, string $hook)
+    {
+        $this->extensionClass = $class;
+        $this->installer->shortname = 'installer_fixture';
+        $this->declareMethods([10 => 'removedName'], $hook);
+        $this->installer->activate_extension();
+        $installed = $this->rows[0];
+        $this->savedPriorities = [];
+
+        $this->declareMethods([10 => $hook], $hook);
+        $this->assertTrue($this->installer->update('1.0'));
+
+        $this->assertSame([$installed], $this->rows);
+        $this->assertSame('removedName', $installed->method);
+        $this->assertSame([], $this->savedPriorities);
+    }
+
+    /**
+     * Identify replacement routes that EE cannot call.
+     *
+     * @return array
+     */
+    public static function unavailableReplacementRoutes()
+    {
+        return [
+            'required constructor argument' => ['Installer_custom_router_ext', 'required_args'],
+            'missing add-on provider' => ['Installer_missing_provider_ext', 'newName'],
         ];
     }
 
@@ -618,7 +752,8 @@ class InstallerHooksTest extends TestCase
         $this->installer->update('1.0');
 
         $this->assertCount(2, $this->rows);
-        $this->assertSame(['mode' => 'saved'], $this->rows[0]->settings);
+        $this->assertSame(serialize(['mode' => 'saved']), $this->rows[0]->settings);
+        $this->assertSame(['mode' => 'saved'], unserialize($this->rows[0]->settings));
         $this->assertSame(['mode' => 'saved'], $this->rows[1]->settings);
         $this->assertSame(serialize(['mode' => 'saved']), $this->rows[1]->getRawProperty('settings'));
     }
@@ -647,13 +782,14 @@ class InstallerHooksTest extends TestCase
      * Declare methods on the same hook in the supplied order.
      *
      * @param array $methods Method names keyed by priority.
+     * @param string $hook
      * @return void
      */
-    private function declareMethods(array $methods)
+    private function declareMethods(array $methods, string $hook = 'sessions_end')
     {
         $this->installer->methods = [];
         foreach ($methods as $priority => $method) {
-            $this->installer->methods[] = ['hook' => 'sessions_end', 'method' => $method, 'priority' => $priority];
+            $this->installer->methods[] = ['hook' => $hook, 'method' => $method, 'priority' => $priority];
         }
     }
 }

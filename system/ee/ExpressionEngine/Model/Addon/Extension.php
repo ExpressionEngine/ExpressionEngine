@@ -66,17 +66,7 @@ class Extension extends Model
             return [];
         }
 
-        $settings = @unserialize($this->settings);
-
-        // Unwrap legacy double-serialized array settings written by pre-fix Installer / migrations.
-        if (is_string($settings) && strncmp($settings, 'a:', 2) === 0) {
-            $unwrapped = @unserialize($settings);
-            if (is_array($unwrapped)) {
-                return $unwrapped;
-            }
-        }
-
-        return $settings;
+        return @unserialize($this->settings);
     }
 
     /**
@@ -138,9 +128,19 @@ class Extension extends Model
             }
 
             $settings = $hook->getProperty('settings');
-            if ($settings !== false && $settings !== null && $settings !== '') {
-                return $settings;
+            if ($settings === false || $settings === null || $settings === '') {
+                continue;
             }
+
+            // Accept legacy arrays internally while keeping the model getter's return type.
+            if (is_string($settings) && strncmp($settings, 'a:', 2) === 0) {
+                $unwrapped = @unserialize($settings);
+                if (is_array($unwrapped)) {
+                    return $unwrapped;
+                }
+            }
+
+            return $settings;
         }
 
         return $fallback;

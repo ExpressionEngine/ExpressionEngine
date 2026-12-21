@@ -235,7 +235,12 @@ class Installer
 
         // Prefer same-priority replacements before matching callbacks that also moved.
         $hasUpdater = method_exists($class, 'update_extension');
-        $pendingHooks = array_column($inserts, 'hook', 'hook');
+        $pendingHooks = [];
+        foreach ($inserts as $decl) {
+            if (! isset($pendingHooks[$decl['hook']][$decl['priority']])) {
+                $pendingHooks[$decl['hook']][$decl['priority']] = $decl['method'];
+            }
+        }
         $removed = [];
         $slots = [];
         foreach ($unmatched as $key => $row) {
@@ -247,7 +252,12 @@ class Installer
             if ($missing) {
                 $removed[$row->hook][$key] = $row;
             }
-            if ($missing || ! $hasUpdater) {
+
+            $replacement = $pendingHooks[$row->hook][(int) $row->priority] ?? null;
+            if (
+                $missing || ! $hasUpdater
+                || ($replacement === $row->hook && $this->isRemovedCallback($class, $row->method, $replacement))
+            ) {
                 $slots[$row->hook][(int) $row->priority] = $key;
             }
         }
@@ -341,10 +351,11 @@ class Installer
      *
      * @param string $class
      * @param string $method
+     * @param string|null $replacement Default callback declared at the same hook and priority.
      * @return bool
      * @throws \ReflectionException
      */
-    private function isRemovedCallback($class, $method)
+    private function isRemovedCallback($class, $method, $replacement = null)
     {
         if (! class_exists($class)) {
             return false;
@@ -359,20 +370,53 @@ class Installer
         }
 
         if (
-            $extension->getConstructor()
-            || $extension->getMethod('__call')->getDeclaringClass()->getName() !== Extension::class
+            ! $extension->isSubclassOf(Extension::class)
             || $extension->getMethod('buildObject')->getDeclaringClass()->getName() !== Extension::class
         ) {
             return false;
         }
 
-        try {
-            $namespace = (new $class())->getRouteNamespace();
-        } catch (Exceptions\ControllerException $e) {
+        if (! $extension->getConstructor() && $extension->getMethod('__call')->getDeclaringClass()->getName() === Extension::class) {
+            try {
+                $namespace = (new $class())->getRouteNamespace();
+            } catch (Exceptions\ControllerException $e) {
+                return false;
+            }
+
+            return ! class_exists($namespace . '\\Extensions\\' . Str::studly($method));
+        }
+
+        if ($replacement === null) {
             return false;
         }
 
-        return ! class_exists($namespace . '\\Extensions\\' . Str::studly($method));
+        foreach (['getRouteNamespace', 'getAddonName', 'setRouteNamespace'] as $accessor) {
+            if ($extension->getMethod($accessor)->getDeclaringClass()->getName() !== Controllers\Controller::class) {
+                return false;
+            }
+        }
+
+        // A custom dispatcher can use the standard router for a declared same-slot replacement.
+        $defaults = $extension->getDefaultProperties();
+        $namespace = $defaults['route_namespace'];
+        if ($namespace === '' && $defaults['addon_name'] === $this->shortname) {
+            $provider = $this->addon->getProvider();
+            $namespace = $provider ? $provider->get('namespace') : '';
+        }
+
+        $prefix = $namespace . '\\Extensions\\';
+        $route = $prefix . Str::studly($replacement);
+        if (! $namespace || ! is_subclass_of($route, Controllers\Extension\AbstractRoute::class) || class_exists($prefix . Str::studly($method))) {
+            return false;
+        }
+
+        $replacementClass = new \ReflectionClass($route);
+        $constructor = $replacementClass->getConstructor();
+
+        return $replacementClass->isInstantiable()
+            && (! $constructor || $constructor->getNumberOfRequiredParameters() === 0)
+            && $replacementClass->hasMethod('process')
+            && $replacementClass->getMethod('process')->isPublic();
     }
 
     /**
