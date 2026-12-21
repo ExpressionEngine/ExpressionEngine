@@ -10,6 +10,8 @@
 
 namespace ExpressionEngine\Service\Addon;
 
+use ExpressionEngine\Model\Addon\Extension;
+
 /**
  * Add-on Installer Service
  */
@@ -159,10 +161,7 @@ class Installer
         }
 
         $classname = $this->addon->getExtensionClass();
-        $installed = ee('Model')->get('Extension')
-            ->filter('class', $classname)
-            ->order('enabled', 'desc')
-            ->first();
+        $installed = Extension::getInstalledHook($classname);
 
         $version = $this->addon->getVersion();
 

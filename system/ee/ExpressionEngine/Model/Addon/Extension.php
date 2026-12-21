@@ -51,6 +51,21 @@ class Extension extends Model
     }
 
     /**
+     * Prefer enabled hooks, then hooks installed before the current upgrade.
+     *
+     * @param string $class
+     * @return self|null
+     */
+    public static function getInstalledHook($class)
+    {
+        return ee('Model')->get('Extension')
+            ->filter('class', $class)
+            ->order('enabled', 'desc')
+            ->order('extension_id', 'asc')
+            ->first();
+    }
+
+    /**
      * Run the optional migration before marking the extension's hooks current.
      *
      * @param string $version

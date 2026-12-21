@@ -13,6 +13,7 @@ namespace ExpressionEngine\Controller\Addons;
 use CP_Controller;
 use Michelf\MarkdownExtra;
 use ExpressionEngine\Library\CP\Table;
+use ExpressionEngine\Model\Addon\Extension;
 use ExpressionEngine\Service\Addon\Mcp;
 
 /**
@@ -1323,10 +1324,7 @@ class Addons extends CP_Controller
             'class' => $class_name,
         );
 
-        $extension = ee('Model')->get('Extension')
-            ->filter('class', $class_name)
-            ->order('enabled', 'desc')
-            ->first();
+        $extension = Extension::getInstalledHook($class_name);
 
         if ($extension) {
             $data['version'] = $extension->version;

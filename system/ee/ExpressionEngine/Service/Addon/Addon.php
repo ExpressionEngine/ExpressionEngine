@@ -11,6 +11,7 @@
 namespace ExpressionEngine\Service\Addon;
 
 use ExpressionEngine\Core\Provider;
+use ExpressionEngine\Model\Addon\Extension as ExtensionModel;
 
 /**
  * Add-on Service
@@ -153,27 +154,51 @@ class Addon
     }
 
     /**
-     * Does this add-on have an update available?
+     * Check for an add-on update, including components left pending on a retry.
      *
-     * @return bool Does it have an update available?
+     * @return bool
      */
     public function hasUpdate()
     {
-        if ($this->isInstalled()) {
-            $version = $this->getInstalledVersion();
+        $installed = $this->getInstalledVersion();
+        if ($installed === null) {
+            return false;
+        }
 
-            if (!is_null($version)) {
-                return version_compare($this->getVersion(), $version, '>');
+        $version = $this->getVersion();
+        $comparison = version_compare($version, $installed);
+        if ($comparison !== 0) {
+            return $comparison > 0;
+        }
+
+        // The primary component can be current after a later component failed.
+        $fieldtypes = array_keys($this->getFieldtypeNames());
+        if ($fieldtypes && ($this->hasModule() || count($fieldtypes) > 1)) {
+            $installedFields = ee('Model')->get('Fieldtype')
+                ->fields('version')
+                ->filter('name', 'IN', $fieldtypes)
+                ->all();
+
+            foreach ($installedFields as $fieldtype) {
+                if (version_compare($version, $fieldtype->version, '>')) {
+                    return true;
+                }
             }
+        }
+
+        if ($this->hasExtension() && ($this->hasModule() || $fieldtypes)) {
+            $hook = ExtensionModel::getInstalledHook(ucfirst($this->shortname) . '_ext');
+
+            return $hook && version_compare($version, $hook->version, '>');
         }
 
         return false;
     }
 
     /**
-     * Get the installed version
+     * Get the installed version of the primary add-on component.
      *
-     * @return string|NULL NULL if not installed or a version string
+     * @return string|null
      */
     public function getInstalledVersion()
     {
@@ -203,14 +228,9 @@ class Addon
 
         // Extension
         if ($this->hasExtension()) {
-            $class = ucfirst($this->shortname) . '_ext';
+            $hook = ExtensionModel::getInstalledHook(ucfirst($this->shortname) . '_ext');
 
-            $addon = ee('Model')->get('Extension')
-                ->fields('version')
-                ->filter('class', $class)
-                ->first();
-
-            return $addon->version;
+            return $hook->version ?? null;
         }
 
         // Plugin

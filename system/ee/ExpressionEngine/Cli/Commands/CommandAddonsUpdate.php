@@ -11,9 +11,10 @@
 namespace ExpressionEngine\Cli\Commands;
 
 use ExpressionEngine\Cli\Cli;
+use ExpressionEngine\Model\Addon\Extension;
 
 /**
- * Command to uninstall addon
+ * Update installed add-ons.
  */
 class CommandAddonsUpdate extends Cli
 {
@@ -47,8 +48,10 @@ class CommandAddonsUpdate extends Cli
     protected $data = [];
 
     /**
-     * Run the command
-     * @return mixed
+     * Update the selected add-ons and report any failures.
+     *
+     * @return void
+     * @throws \Throwable
      */
     public function handle()
     {
@@ -61,32 +64,38 @@ class CommandAddonsUpdate extends Cli
         ee()->router->set_class('cp');
         ee()->load->library('cp');
 
-        if ($this->option('--all')) {
-            $addons = array_keys($this->getAddonList('update'));
+        $all = $this->option('--all');
+        $addons = $all
+            ? array_keys($this->getAddonList('update'))
+            : [$this->getOptionOrAskAddon('--addon', 'command_addons_update_ask_addon', 'first', true, 'update')];
 
-            // Update all addons with available updates
-            foreach ($addons as $addon) {
-                $this->updateAddon($addon);
+        $failed = false;
+        foreach ($addons as $addon) {
+            if (! $this->updateAddon($addon)) {
+                $failed = true;
             }
-
-            $this->info('command_addons_update_all_complete');
-        } else {
-            // Get the single addon to update
-            $addon = $this->getOptionOrAskAddon('--addon', "command_addons_update_ask_addon", 'first', true, 'update');
-
-            $this->updateAddon($addon);
         }
 
         // The installed add-ons are part of what the license is checked against
         ee('License/Status')->checkAgain();
         ee('CP/JumpMenu')->clearAllCaches();
+
+        if ($failed) {
+            $this->fail();
+
+            return;
+        }
+
+        if ($all) {
+            $this->info('command_addons_update_all_complete');
+        }
     }
 
     /**
      * Update the installed components of an add-on.
      *
      * @param string $addon
-     * @return void
+     * @return bool
      * @throws \Throwable
      */
     private function updateAddon($addon)
@@ -100,19 +109,25 @@ class CommandAddonsUpdate extends Cli
 
         try {
             $version = $addon->getVersion();
+            $extensionClass = $addon->hasExtension() ? $addon->getExtensionClass() : null;
+            if ($extensionClass && ! class_exists($extensionClass)) {
+                $file = $addon->getPath() . '/ext.' . $addon->getPrefix() . '.php';
+                throw new \RuntimeException(str_replace(['%c', '%f'], [$extensionClass, $file], lang('extension_class_does_not_exist')));
+            }
+
             $addon->updateConsentRequests();
 
-            $componentUpdateFailed = false;
             if ($addon->hasModule() && $addon->hasInstaller()) {
                 $module = ee('Model')->get('Module')->filter('module_name', ucfirst($addon->getPrefix()))->first();
-                $class = $addon->getInstallerClass();
-                $UPD = new $class();
-                if ($UPD->update($module->module_version) !== false) {
-                    $module->module_version = $version;
+                if (version_compare($version, $module->module_version, '>')) {
+                    $class = $addon->getInstallerClass();
+                    $UPD = new $class();
+                    if ($UPD->update($module->module_version) === false) {
+                        throw new \RuntimeException(lang('command_update_updater_failed') . ' ' . $class);
+                    }
 
+                    $module->module_version = $version;
                     $module->save();
-                } else {
-                    $componentUpdateFailed = version_compare($version, $module->module_version, '>');
                 }
             }
             if ($addon->hasFieldtype()) {
@@ -120,40 +135,26 @@ class CommandAddonsUpdate extends Cli
                 ee()->load->library('api');
                 ee()->legacy_api->instantiate('channel_fields');
                 foreach ($fts as $shortName => $name) {
-                    ee()->api_channel_fields->include_handler($shortName);
-                    $FT = ee()->api_channel_fields->setup_handler($shortName, true);
-
                     $fieldtype = ee('Model')->get('Fieldtype')
                         ->filter('name', $shortName)
                         ->first();
 
-                    $update_ft = false;
-                    if (!method_exists($FT, 'update')) {
-                        $update_ft = true;
-                    } else {
-                        if ($FT->update($fieldtype->version) !== false) {
-                            if (ee()->api_channel_fields->apply('update', array($fieldtype->version)) !== false) {
-                                $update_ft = true;
-                            }
-                        }
+                    if (! $fieldtype || version_compare($fieldtype->version, $version, '>=')) {
+                        continue;
                     }
 
-                    if ($update_ft) {
-                        $model = ee('Model')->get('Fieldtype')
-                            ->filter('name', $shortName)
-                            ->first();
-
-                        if (!empty($model)) {
-                            $model->version = $version;
-                            $model->save();
-                        }
-                    } else {
-                        $componentUpdateFailed = $componentUpdateFailed || version_compare($version, $fieldtype->version, '>');
+                    ee()->api_channel_fields->include_handler($shortName);
+                    $FT = ee()->api_channel_fields->setup_handler($shortName, true);
+                    if (method_exists($FT, 'update') && ee()->api_channel_fields->apply('update', [$fieldtype->version]) === false) {
+                        throw new \RuntimeException(lang('command_update_updater_failed') . ' ' . $shortName);
                     }
+
+                    $fieldtype->version = $version;
+                    $fieldtype->save();
                 }
             }
-            if ($addon->hasExtension()) {
-                $this->updateExtension($addon, $version, $componentUpdateFailed);
+            if ($extensionClass) {
+                $this->updateExtension($addon, $version, $extensionClass);
             }
             if ($addon->hasPlugin()) {
                 $model = ee('Model')->get('Plugin')->filter('plugin_package', $addon->getPrefix())->first();
@@ -171,14 +172,17 @@ class CommandAddonsUpdate extends Cli
 
             $addon->updateDashboardWidgets();
             $addon->updateProlets();
-        } catch (\Exception $e) {
-            $this->info(lang('addons_not_installed'));
-            $this->error(addslashes($e->getMessage()));
+        } catch (\Throwable $e) {
+            $this->error($e->getMessage());
+
+            return false;
+        } finally {
+            ee()->load->remove_package_path($addon->getPath());
         }
 
-        ee()->load->remove_package_path($addon->getPath());
-
         $this->info(sprintf(lang('command_addons_update_complete'), $addon->getName()));
+
+        return true;
     }
 
     /**
@@ -186,29 +190,17 @@ class CommandAddonsUpdate extends Cli
      *
      * @param \ExpressionEngine\Service\Addon\Addon $addon
      * @param string $version
-     * @param bool $componentUpdateFailed
+     * @param string $class
      * @return void
      * @throws \Throwable
      */
-    private function updateExtension($addon, $version, $componentUpdateFailed)
+    private function updateExtension($addon, $version, $class)
     {
-        $extensionClass = ucfirst($addon->getPrefix()) . '_ext';
-        $installedExtension = ee('Model')->get('Extension')
-            ->filter('class', $extensionClass)
-            ->order('enabled', 'desc')
-            ->first();
-
+        $installedExtension = Extension::getInstalledHook(ucfirst($addon->getPrefix()) . '_ext');
         if (! $installedExtension || version_compare($installedExtension->version, $version, '>=')) {
             return;
         }
 
-        $class = $addon->getExtensionClass();
-        $hasUpdater = method_exists($class, 'update_extension');
-
-        if (! $hasUpdater && $componentUpdateFailed) {
-            return;
-        }
-
-        $installedExtension->updateVersion($version, $hasUpdater ? $class : null);
+        $installedExtension->updateVersion($version, method_exists($class, 'update_extension') ? $class : null);
     }
 }

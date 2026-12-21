@@ -11,7 +11,9 @@
 namespace ExpressionEngine\Tests\Service\Addon;
 
 use ExpressionEngine\Cli\Commands\CommandAddonsUpdate;
+use ExpressionEngine\Core\Provider;
 use ExpressionEngine\Model\Addon\Extension as Hook;
+use ExpressionEngine\Service\Addon\Addon;
 use ExpressionEngine\Service\Addon\Extension;
 use ExpressionEngine\Service\Addon\Installer;
 use ExpressionEngine\Service\Model\Facade;
@@ -39,9 +41,9 @@ class ExtensionUpdateTest extends TestCase
 
         $this->query = $this->createMock(Builder::class);
         $this->query->method('filter')->willReturnSelf();
-        $this->query->method('order')->with('enabled', 'desc')->willReturnSelf();
+        $this->query->method('order')->willReturnSelf();
         $this->models = $this->createMock(Facade::class);
-        $this->models->method('get')->with('Extension')->willReturn($this->query);
+        $this->models->method('get')->willReturn($this->query);
         $this->db = $this->createMock(\eeDbArMock::class);
         $this->db->method('where')->willReturnSelf();
         ee()->setMock('Model', $this->models);
@@ -159,16 +161,152 @@ class ExtensionUpdateTest extends TestCase
     }
 
     /**
-     * A declined component update cannot advance a simple extension.
+     * A newly added, current hook must not hide an older enabled hook.
      *
      * @return void
      * @throws \ReflectionException
      */
-    public function testCliLeavesHooksPendingAfterComponentFailure()
+    public function testCliPrefersTheFirstInstalledEnabledHook()
     {
+        $order = [];
+        $this->query->expects($this->exactly(2))->method('order')
+            ->willReturnCallback(function ($column, $direction) use (&$order) {
+                $order[$column] = $direction;
+
+                return $this->query;
+            });
+
+        $this->update(DirectExtension::class, $this->hook());
+
+        $this->assertSame(['enabled' => 'desc', 'extension_id' => 'asc'], $order);
+    }
+
+    /**
+     * A current primary component must leave unfinished components eligible for retry.
+     *
+     * @testWith ["extension", "1.0", true]
+     *           ["fieldtype", "1.0", true]
+     *           ["sibling", "1.0", true]
+     *           ["extension", "2.0", false]
+     *           ["extension", "2.1", false]
+     * @param string $component
+     * @param string $version
+     * @param bool $expected
+     * @return void
+     */
+    public function testCurrentComponentDoesNotHidePendingUpdates($component, $version, $expected)
+    {
+        $provider = $this->createMock(Provider::class);
+        $provider->method('getPrefix')->willReturn('example');
+        $provider->method('getVersion')->willReturn('2.0');
+        $provider->method('getPath')->willReturn(__DIR__);
+        $addon = $this->getMockBuilder(Addon::class)->setConstructorArgs([$provider])
+            ->onlyMethods(['getInstalledVersion', 'hasModule', 'hasExtension', 'getFieldtypeNames'])->getMock();
+        $addon->method('getInstalledVersion')->willReturn('2.0');
+        $addon->method('hasModule')->willReturn($component !== 'sibling');
+        $addon->method('hasExtension')->willReturn($component === 'extension');
+        $fields = $component === 'extension' ? [] : ['example' => 'Example'];
+        if ($component === 'sibling') {
+            $fields['example_extra'] = 'Extra';
+        }
+        $addon->method('getFieldtypeNames')->willReturn($fields);
+        $this->query->method('fields')->willReturnSelf();
+        $this->query->method('first')->willReturn($this->hook()->fill(['version' => $version]));
+        $this->query->method('all')->willReturn([(object) ['version' => $version]]);
+
+        $this->assertSame($expected, $addon->hasUpdate());
+    }
+
+    /**
+     * Fail the command without advancing hooks or printing a completion message.
+     *
+     * @testWith ["decline", false]
+     *           ["fieldtype", false]
+     *           ["throw", true]
+     *           ["missing", false]
+     * @param string $failure
+     * @param bool $all
+     * @return void
+     */
+    public function testCliReportsFailedUpdatesAndLeavesHooksPending($failure, $all)
+    {
+        $addon = $this->getMockBuilder(\stdClass::class)->addMethods([
+            'getName', 'getPath', 'getPrefix', 'getVersion', 'updateConsentRequests', 'hasModule',
+            'hasInstaller', 'getInstallerClass', 'hasFieldtype', 'getFieldtypeNames', 'hasExtension', 'getExtensionClass',
+            'hasPlugin', 'updateDashboardWidgets', 'updateProlets',
+        ])->getMock();
+        $addon->method('getPrefix')->willReturn('example');
+        $addon->method('getVersion')->willReturn('2.0');
+        $addon->method('hasExtension')->willReturn(true);
+        $addon->method('getExtensionClass')->willReturn($failure === 'missing' ? 'Missing_ext' : DirectExtension::class);
+        $addon->method('hasModule')->willReturn(true);
+        $addon->method('hasInstaller')->willReturn(true);
+        $addon->expects($failure === 'decline' ? $this->once() : $this->never())->method('getInstallerClass')
+            ->willReturn(DecliningInstaller::class);
+
+        $module = (object) ['module_version' => $failure === 'decline' ? '1.0' : '2.0'];
+        $addon->method('hasFieldtype')->willReturn($failure === 'fieldtype');
+        if ($failure === 'fieldtype') {
+            $addon->method('getFieldtypeNames')->willReturn(['example' => 'Example']);
+            $api = $this->getMockBuilder(\stdClass::class)->addMethods(['include_handler', 'setup_handler', 'apply'])->getMock();
+            $api->method('setup_handler')->willReturn(new DecliningInstaller());
+            $api->expects($this->once())->method('apply')->with('update', ['1.0'])->willReturn(false);
+            ee()->setMock('legacy_api', $this->createMock(\Api::class));
+            ee()->setMock('api_channel_fields', $api);
+        }
+        $this->query->method('first')->willReturnOnConsecutiveCalls($module, $this->hook());
         $this->db->expects($this->never())->method('update');
-        $this->update(Extension::class, $this->hook(), true);
+        ee()->extensions->failure = new \RuntimeException('Migration failed');
+        $addons = $this->getMockBuilder(\stdClass::class)->addMethods(['get'])->getMock();
+        $addons->method('get')->willReturn($addon);
+        ee()->setMock('pro:Addon', $addons);
+        ee()->setMock('router', $this->getMockBuilder(\stdClass::class)->addMethods(['set_class'])->getMock());
+        $loader = $this->getMockBuilder(\eeSingletonLoadMock::class)->addMethods(['add_package_path', 'remove_package_path'])->getMock();
+        $loader->expects($this->once())->method('remove_package_path');
+        ee()->setMock('load', $loader);
+
+        $command = $this->getMockBuilder(CommandAddonsUpdate::class)->disableOriginalConstructor()
+            ->onlyMethods(['option', 'getAddonList', 'info', 'error', 'fail'])->getMock();
+        $command->method('option')->willReturnMap([['--all', null, $all], ['--addon', null, 'example']]);
+        $command->method('getAddonList')->willReturn(['example' => []]);
+        $command->method('info')->with($this->logicalNot($this->stringContains('complete')));
+        $error = [
+            'decline' => 'command_update_updater_failed',
+            'fieldtype' => 'command_update_updater_failed',
+            'missing' => 'extension_class_does_not_exist',
+            'throw' => 'Migration failed',
+        ];
+        $command->expects($this->once())->method('error')->with($this->stringContains($error[$failure]));
+        $command->expects($this->once())->method('fail');
+        $command->handle();
+
+        $this->assertCount($failure === 'throw' ? 1 : 0, ee()->extensions->calls);
         $this->assertSame([], ee()->extensions->version_numbers);
+    }
+
+    /**
+     * A throwing fieldtype must not affect the next add-on in a batch.
+     *
+     * @return void
+     */
+    public function testThrowingFieldtypeReleasesItsPackagePath()
+    {
+        require_once SYSPATH . 'ee/legacy/libraries/api/Api_channel_fields.php';
+
+        $loader = $this->getMockBuilder(\eeSingletonLoadMock::class)->addMethods(['add_package_path', 'remove_package_path'])->getMock();
+        $loader->expects($this->once())->method('remove_package_path')->with('/example/');
+        ee()->setMock('load', $loader);
+
+        $api = new \Api_channel_fields();
+        $api->field_type = 'example';
+        $api->ft_paths['example'] = '/example/';
+        $fieldtype = $this->getMockBuilder(\stdClass::class)->addMethods(['update'])->getMock();
+        $fieldtype->method('update')->willThrowException(new \RuntimeException('Failed fieldtype update'));
+        $api->field_types['example'] = $fieldtype;
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Failed fieldtype update');
+        $api->apply('update');
     }
 
     /**
@@ -327,18 +465,30 @@ class ExtensionUpdateTest extends TestCase
      *
      * @param string $class
      * @param Hook $hook
-     * @param bool $failed
      * @return void
      * @throws \ReflectionException
      */
-    private function update($class, $hook, $failed = false)
+    private function update($class, $hook)
     {
-        $this->addon->method('getExtensionClass')->willReturn($class);
         $this->query->method('first')->willReturn($hook);
         $command = (new \ReflectionClass(CommandAddonsUpdate::class))->newInstanceWithoutConstructor();
         $method = new \ReflectionMethod($command, 'updateExtension');
         \TestReflectionHelper::makeMethodAccessible($method);
-        $method->invoke($command, $this->addon, '2.0', $failed);
+        $method->invoke($command, $this->addon, '2.0', $class);
+    }
+}
+
+class DecliningInstaller
+{
+    /**
+     * Decline the module upgrade before any hook migration can run.
+     *
+     * @param string $version
+     * @return bool
+     */
+    public function update($version)
+    {
+        return false;
     }
 }
 
