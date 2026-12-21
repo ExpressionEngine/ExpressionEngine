@@ -11,6 +11,7 @@
 namespace ExpressionEngine\Cli\Commands;
 
 use ExpressionEngine\Cli\Cli;
+use ExpressionEngine\Model\Addon\Extension;
 
 /**
  * Command to uninstall addon
@@ -101,6 +102,7 @@ class CommandAddonsUpdate extends Cli
             $version = $addon->getVersion();
             $addon->updateConsentRequests();
 
+            $module_update_failed = false;
             if ($addon->hasModule() && $addon->hasInstaller()) {
                 $module = ee('Model')->get('Module')->filter('module_name', ucfirst($addon->getPrefix()))->first();
                 $class = $addon->getInstallerClass();
@@ -109,8 +111,11 @@ class CommandAddonsUpdate extends Cli
                     $module->module_version = $version;
 
                     $module->save();
+                } elseif ($module && version_compare($version, $module->module_version, '>')) {
+                    $module_update_failed = true;
                 }
             }
+            $fieldtype_update_failed = false;
             if ($addon->hasFieldtype()) {
                 $fts = $addon->getFieldtypeNames();
                 ee()->load->library('api');
@@ -143,11 +148,13 @@ class CommandAddonsUpdate extends Cli
                             $model->version = $version;
                             $model->save();
                         }
+                    } elseif ($fieldtype && version_compare($version, $fieldtype->version, '>')) {
+                        $fieldtype_update_failed = true;
                     }
                 }
             }
             if ($addon->hasExtension()) {
-                $this->updateExtension($addon, $version);
+                $this->updateExtension($addon, $version, $module_update_failed || $fieldtype_update_failed);
             }
             if ($addon->hasPlugin()) {
                 $model = ee('Model')->get('Plugin')->filter('plugin_package', $addon->getPrefix())->first();
@@ -180,36 +187,51 @@ class CommandAddonsUpdate extends Cli
      *
      * @param \ExpressionEngine\Service\Addon\Addon $addon
      * @param string $version
+     * @param bool $componentUpdateFailed
      * @return void
-     * @throws \Exception
+     * @throws \Throwable
      */
-    private function updateExtension($addon, $version)
+    private function updateExtension($addon, $version, $componentUpdateFailed = false)
     {
         $extensionClass = ucfirst($addon->getPrefix()) . '_ext';
-        $query = ee('Model')->get('Extension')->filter('class', $extensionClass);
+        $query = ee('Model')->get('Extension')->filter('class', $extensionClass)->order('extension_id', 'asc');
         $installedHooks = $query->all();
-        $installedExtension = $installedHooks->first();
+        $installedVersion = Extension::oldestVersion($installedHooks);
 
-        if (! $installedExtension) {
+        if ($installedVersion === null || ! version_compare($version, $installedVersion, '>')) {
             return;
         }
 
         $wasDisabled = ! in_array(true, $installedHooks->pluck('enabled'), true);
+        $class = $addon->getExtensionClass();
+        $hasUpdater = method_exists($class, 'update_extension');
 
-        try {
-            $class = $addon->getExtensionClass();
-            $updater = new $class();
-            $updater->update_extension($installedExtension->version);
-        } finally {
-            if ($wasDisabled) {
-                ee('db')->where('class', $extensionClass)->update('extensions', ['enabled' => 'n']);
+        if ($componentUpdateFailed && ! $hasUpdater) {
+            return;
+        }
+
+        $runtimeVersion = ee()->extensions->updated_versions[$extensionClass] ?? $installedVersion;
+
+        if (
+            $hasUpdater
+            && version_compare($version, $runtimeVersion, '>')
+        ) {
+            $updateFromVersion = version_compare($runtimeVersion, $installedVersion, '>')
+                ? $runtimeVersion
+                : $installedVersion;
+
+            try {
+                $updater = new $class(Extension::savedSettings($installedHooks));
+                $updater->update_extension($updateFromVersion);
+            } finally {
+                if ($wasDisabled) {
+                    ee('db')->where('class', $extensionClass)->update('extensions', ['enabled' => 'n']);
+                }
             }
         }
 
         ee()->extensions->version_numbers[$extensionClass] = $version;
 
-        $updatedHooks = $query->all();
-        $updatedHooks->version = $version;
-        $updatedHooks->save();
+        Extension::saveVersions($query->all(), $version);
     }
 }
