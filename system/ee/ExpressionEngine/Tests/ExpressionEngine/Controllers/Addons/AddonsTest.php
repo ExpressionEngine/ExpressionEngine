@@ -55,6 +55,16 @@ class AddonsTest extends TestCase
     }
 
     /**
+     * Restore the default EE mocks before using the config helper.
+     *
+     * @return void
+     */
+    protected function setUp(): void
+    {
+        ee()->resetMocks();
+    }
+
+    /**
      * Clear EE container mocks between tests.
      *
      * @return void
