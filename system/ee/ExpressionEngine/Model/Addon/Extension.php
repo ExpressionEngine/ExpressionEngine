@@ -64,9 +64,10 @@ class Extension extends Model
             $wasDisabled = ! $this->getProperty('enabled');
 
             try {
-                $updater = ($this->settings === '' || $this->settings === null)
-                    ? new $updaterClass()
-                    : new $updaterClass($this->getProperty('settings'));
+                $settings = $this->getProperty('settings');
+                $updater = is_array($settings)
+                    ? new $updaterClass($settings)
+                    : new $updaterClass();
                 $updater->update_extension($this->version);
             } finally {
                 if ($wasDisabled) {
@@ -76,7 +77,9 @@ class Extension extends Model
         }
 
         ee('db')->where('class', $this->class)->update('extensions', ['version' => $version]);
-        ee()->extensions->version_numbers[$this->class] = $version;
+
+        // Match the cache key used by EE_Extensions when loading hooks.
+        ee()->extensions->version_numbers[ucfirst(strtolower($this->class))] = $version;
     }
 
     public function set__settings($settings)

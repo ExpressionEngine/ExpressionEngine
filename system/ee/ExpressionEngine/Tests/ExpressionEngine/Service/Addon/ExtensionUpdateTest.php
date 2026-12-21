@@ -43,7 +43,7 @@ class ExtensionUpdateTest extends TestCase
         $this->models = $this->createMock(Facade::class);
         $this->models->method('get')->with('Extension')->willReturn($this->query);
         $this->db = $this->createMock(\eeDbArMock::class);
-        $this->db->method('where')->with('class', 'Example_ext')->willReturnSelf();
+        $this->db->method('where')->willReturnSelf();
         ee()->setMock('Model', $this->models);
         ee()->setMock('db', $this->db);
         ee()->setMock('extensions', (object) ['version_numbers' => [], 'calls' => []]);
@@ -70,6 +70,7 @@ class ExtensionUpdateTest extends TestCase
      */
     public function testCliRunsAvailableUpdatersBeforeAdvancingHooks($class, $calls)
     {
+        $this->db->expects($this->once())->method('where')->with('class', 'Example_ext');
         $this->db->expects($this->once())->method('update')->with('extensions', ['version' => '2.0']);
 
         $this->update($class, $this->hook());
@@ -104,7 +105,44 @@ class ExtensionUpdateTest extends TestCase
     public function testBlankSettingsUseTheUpdaterDefault()
     {
         $this->update(DirectExtension::class, $this->hook()->fill(['settings' => '']));
-        $this->assertSame([['1.0', []]], ee()->extensions->calls);
+        $this->assertSame([['1.0', ['default' => true]]], ee()->extensions->calls);
+    }
+
+    /**
+     * Legacy installers passed already serialized settings to the model setter.
+     *
+     * @return void
+     * @throws \ReflectionException
+     */
+    public function testLegacyStringSettingsUseTheUpdaterDefault()
+    {
+        $hook = $this->hook();
+        $hook->settings = serialize(['saved' => true]);
+
+        $this->update(DirectExtension::class, $hook);
+
+        $this->assertSame([['1.0', ['default' => true]]], ee()->extensions->calls);
+        $this->assertSame(serialize(['saved' => true]), $hook->settings);
+    }
+
+    /**
+     * A later hook reads the version under the dispatcher's normalized class name.
+     *
+     * @testWith ["example_ext"]
+     *           ["Example_EXT"]
+     * @param string $storedClass
+     * @return void
+     * @throws \ReflectionException
+     */
+    public function testUpdateRefreshesTheDispatcherVersion($storedClass)
+    {
+        ee()->extensions->version_numbers = ['Example_ext' => '1.0'];
+        $this->db->expects($this->once())->method('where')->with('class', $storedClass);
+        $this->db->expects($this->once())->method('update')->with('extensions', ['version' => '2.0']);
+
+        $this->update(DirectExtension::class, $this->hook()->fill(['class' => $storedClass]));
+
+        $this->assertSame(['Example_ext' => '2.0'], ee()->extensions->version_numbers);
     }
 
     /**
@@ -144,6 +182,7 @@ class ExtensionUpdateTest extends TestCase
         $hook = $this->hook();
         $hook->disable();
         ee()->extensions->failure = new \RuntimeException('Migration failed');
+        $this->db->expects($this->once())->method('where')->with('class', 'Example_ext');
         $this->db->expects($this->once())->method('update')->with('extensions', ['enabled' => 'n']);
 
         try {
@@ -310,7 +349,7 @@ class DirectExtension extends Installer
      *
      * @param array $settings
      */
-    public function __construct(array $settings = [])
+    public function __construct(array $settings = ['default' => true])
     {
         $this->settings = $settings;
     }
