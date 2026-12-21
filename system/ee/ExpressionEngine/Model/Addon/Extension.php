@@ -50,13 +50,51 @@ class Extension extends Model
         $this->setProperty('enabled', 'n');
     }
 
+    /**
+     * Run the optional migration before marking the extension's hooks current.
+     *
+     * @param string $version
+     * @param string|null $updaterClass
+     * @return void
+     * @throws \Throwable
+     */
+    public function updateVersion($version, $updaterClass = null)
+    {
+        if ($updaterClass) {
+            $wasDisabled = ! $this->getProperty('enabled');
+
+            try {
+                $updater = ($this->settings === '' || $this->settings === null)
+                    ? new $updaterClass()
+                    : new $updaterClass($this->getProperty('settings'));
+                $updater->update_extension($this->version);
+            } finally {
+                if ($wasDisabled) {
+                    ee('db')->where('class', $this->class)->update('extensions', ['enabled' => 'n']);
+                }
+            }
+        }
+
+        ee('db')->where('class', $this->class)->update('extensions', ['version' => $version]);
+        ee()->extensions->version_numbers[$this->class] = $version;
+    }
+
     public function set__settings($settings)
     {
         $this->setRawProperty('settings', serialize($settings));
     }
 
+    /**
+     * Read the stored settings, treating a blank column as unset.
+     *
+     * @return mixed
+     */
     public function get__settings()
     {
+        if ($this->settings === '' || $this->settings === null) {
+            return false;
+        }
+
         return unserialize($this->settings);
     }
 }

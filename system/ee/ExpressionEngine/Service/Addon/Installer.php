@@ -143,43 +143,59 @@ class Installer
     }
 
     /**
-     * Extension installer
+     * Register declared hooks without replacing installed settings or enabled flags.
+     *
      * @return bool
+     * @throws \Throwable
      */
     public function activate_extension()
     {
-        // If we don't have the extension class, return false
         if (! $this->addon->hasExtension()) {
             return false;
         }
 
+        if (empty($this->methods)) {
+            return true;
+        }
+
         $classname = $this->addon->getExtensionClass();
+        $installed = ee('Model')->get('Extension')
+            ->filter('class', $classname)
+            ->order('enabled', 'desc')
+            ->first();
 
-        // Loop through each extension and insert it if it doesnt exist, update if it does
+        $version = $this->addon->getVersion();
+
+        // Module registration precedes the CP or CLI extension migration.
+        if ($installed && ! $this instanceof $classname && method_exists($classname, 'update_extension')) {
+            $version = $installed->version;
+        }
+
         foreach ($this->methods as $method) {
-            $ext = [
-                'class' => $classname,
-                'method' => isset($method['method']) ? $method['method'] : $method['hook'],
-                'hook' => $method['hook'],
-                'settings' => serialize($this->settings),
-                'priority' => isset($method['priority']) ? (int) $method['priority'] : 10,
-                'version' => $this->addon->getVersion(),
-                'enabled' => (isset($method['enabled']) && in_array($method['enabled'], ['n', false])) ? 'n' : 'y'
-            ];
-
-            // Get the extension as a model
             $extensionModel = ee('Model')->get('Extension')
-                ->filter('class', $ext['class'])
-                ->filter('hook', $ext['hook'])
+                ->filter('class', $classname)
+                ->filter('hook', $method['hook'])
                 ->first();
 
-            if (!empty($extensionModel)) {
-                // If we found an extension matching this one, update it
-                $extensionModel->set($ext)->save();
-            } else {
-                // If we didnt find a matching Extension, lets just insert it
-                ee('Model')->make('Extension', $ext)->save();
+            if (! $extensionModel) {
+                $enabled = $method['enabled'] ?? true;
+                $extensionModel = ee('Model')->make('Extension', [
+                    'class' => $classname,
+                    'hook' => $method['hook'],
+                    'settings' => serialize($this->settings),
+                    'enabled' => (! $installed || $installed->enabled) && $enabled && $enabled !== 'n',
+                ]);
+
+                if ($installed && $installed->getRawProperty('settings')) {
+                    $extensionModel->setRawProperty('settings', $installed->getRawProperty('settings'));
+                }
             }
+
+            $extensionModel->set([
+                'method' => $method['method'] ?? $method['hook'],
+                'priority' => (int) ($method['priority'] ?? 10),
+                'version' => $version,
+            ])->save();
         }
 
         return true;

@@ -87,6 +87,7 @@ class CommandAddonsUpdate extends Cli
      *
      * @param string $addon
      * @return void
+     * @throws \Throwable
      */
     private function updateAddon($addon)
     {
@@ -101,6 +102,7 @@ class CommandAddonsUpdate extends Cli
             $version = $addon->getVersion();
             $addon->updateConsentRequests();
 
+            $componentUpdateFailed = false;
             if ($addon->hasModule() && $addon->hasInstaller()) {
                 $module = ee('Model')->get('Module')->filter('module_name', ucfirst($addon->getPrefix()))->first();
                 $class = $addon->getInstallerClass();
@@ -109,6 +111,8 @@ class CommandAddonsUpdate extends Cli
                     $module->module_version = $version;
 
                     $module->save();
+                } else {
+                    $componentUpdateFailed = version_compare($version, $module->module_version, '>');
                 }
             }
             if ($addon->hasFieldtype()) {
@@ -143,11 +147,13 @@ class CommandAddonsUpdate extends Cli
                             $model->version = $version;
                             $model->save();
                         }
+                    } else {
+                        $componentUpdateFailed = $componentUpdateFailed || version_compare($version, $fieldtype->version, '>');
                     }
                 }
             }
             if ($addon->hasExtension()) {
-                $this->updateExtension($addon, $version);
+                $this->updateExtension($addon, $version, $componentUpdateFailed);
             }
             if ($addon->hasPlugin()) {
                 $model = ee('Model')->get('Plugin')->filter('plugin_package', $addon->getPrefix())->first();
@@ -180,36 +186,29 @@ class CommandAddonsUpdate extends Cli
      *
      * @param \ExpressionEngine\Service\Addon\Addon $addon
      * @param string $version
+     * @param bool $componentUpdateFailed
      * @return void
-     * @throws \Exception
+     * @throws \Throwable
      */
-    private function updateExtension($addon, $version)
+    private function updateExtension($addon, $version, $componentUpdateFailed)
     {
         $extensionClass = ucfirst($addon->getPrefix()) . '_ext';
-        $query = ee('Model')->get('Extension')->filter('class', $extensionClass);
-        $installedHooks = $query->all();
-        $installedExtension = $installedHooks->first();
+        $installedExtension = ee('Model')->get('Extension')
+            ->filter('class', $extensionClass)
+            ->order('enabled', 'desc')
+            ->first();
 
-        if (! $installedExtension) {
+        if (! $installedExtension || version_compare($installedExtension->version, $version, '>=')) {
             return;
         }
 
-        $wasDisabled = ! in_array(true, $installedHooks->pluck('enabled'), true);
+        $class = $addon->getExtensionClass();
+        $hasUpdater = method_exists($class, 'update_extension');
 
-        try {
-            $class = $addon->getExtensionClass();
-            $updater = new $class();
-            $updater->update_extension($installedExtension->version);
-        } finally {
-            if ($wasDisabled) {
-                ee('db')->where('class', $extensionClass)->update('extensions', ['enabled' => 'n']);
-            }
+        if (! $hasUpdater && $componentUpdateFailed) {
+            return;
         }
 
-        ee()->extensions->version_numbers[$extensionClass] = $version;
-
-        $updatedHooks = $query->all();
-        $updatedHooks->version = $version;
-        $updatedHooks->save();
+        $installedExtension->updateVersion($version, $hasUpdater ? $class : null);
     }
 }

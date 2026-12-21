@@ -339,10 +339,11 @@ class Addons extends CP_Controller
     }
 
     /**
-     * Updates an add-on
+     * Update the selected add-ons and their installed components.
      *
-     * @param string $addon The name of the add-on to update
+     * @param string|string[] $addons
      * @return void
+     * @throws \Throwable
      */
     public function update($addons)
     {
@@ -430,25 +431,9 @@ class Addons extends CP_Controller
                 }
             }
 
-            $extension = $this->getExtension($addon);
-            if (
-                ! empty($extension)
-                && $extension['installed'] === true
-                && array_key_exists('update', $extension)
-            ) {
-                $class = $addon_info->getExtensionClass();
-
-                $class_name = $extension['class'];
-                $Extension = new $class();
-                $Extension->update_extension($extension['version']);
-                ee()->extensions->version_numbers[$class_name] = $addon_info->getVersion();
-
-                $model = ee('Model')->get('Extension')
-                    ->filter('class', $class_name)
-                    ->all();
-
-                $model->version = $addon_info->getVersion();
-                $model->save();
+            $extension = $this->getExtension($addon, true);
+            if (isset($extension['model'])) {
+                $extension['model']->updateVersion($extension['update'], $addon_info->getExtensionClass());
 
                 if (! isset($updated[$party][$addon])) {
                     $updated[$party][$addon] = $extension['name'];
@@ -1300,19 +1285,12 @@ class Addons extends CP_Controller
     /**
      * Get data on an extension
      *
-     * @param   string $name   The add-on name
-     * @return  array       Add-on data in the following format:
-     *   e.g. 'developer'    => 'native',
-     *        'version'      => '--',
-     *        'update'       => '2.0.4' (optional)
-     *        'installed'    => TRUE|FALSE,
-     *        'name'         => 'FooBar',
-     *        'package'      => 'foobar',
-     *        'class'        => 'Foobar_ext',
-     *        'enabled'      => NULL|TRUE|FALSE
-     *        'settings_url' => '' (optional)
+     * @param string $name
+     * @param bool $prepare_update Include the installed hook for migration.
+     * @return array
+     * @throws \Throwable
      */
-    private function getExtension($name)
+    private function getExtension($name, $prepare_update = false)
     {
         if (ee()->config->item('allow_extensions') != 'y') {
             return array();
@@ -1347,6 +1325,7 @@ class Addons extends CP_Controller
 
         $extension = ee('Model')->get('Extension')
             ->filter('class', $class_name)
+            ->order('enabled', 'desc')
             ->first();
 
         if ($extension) {
@@ -1374,13 +1353,14 @@ class Addons extends CP_Controller
                 }
             }
 
-            // Get some details on the extension
-            $ext_obj = new $class_name($extension->settings);
             if (
                 version_compare($info->getVersion(), $extension->version, '>')
-                && method_exists($ext_obj, 'update_extension') === true
+                && method_exists($class_name, 'update_extension')
             ) {
                 $data['update'] = $info->getVersion();
+                if ($prepare_update) {
+                    $data['model'] = $extension;
+                }
             }
 
             if ($info->get('settings_exist')) {
