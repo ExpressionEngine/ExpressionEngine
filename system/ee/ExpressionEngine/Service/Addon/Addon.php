@@ -11,6 +11,7 @@
 namespace ExpressionEngine\Service\Addon;
 
 use ExpressionEngine\Core\Provider;
+use ExpressionEngine\Model\Addon\Extension as ExtensionModel;
 
 /**
  * Add-on Service
@@ -153,27 +154,25 @@ class Addon
     }
 
     /**
-     * Does this add-on have an update available?
+     * Check for an add-on update, including components left pending on a retry.
      *
-     * @return bool Does it have an update available?
+     * @return bool
      */
     public function hasUpdate()
     {
-        if ($this->isInstalled()) {
-            $version = $this->getInstalledVersion();
-
-            if (!is_null($version)) {
-                return version_compare($this->getVersion(), $version, '>');
-            }
+        if (Updater::pending($this)) {
+            return true;
         }
 
-        return false;
+        $installed = $this->getInstalledVersion();
+
+        return $installed !== null && version_compare($this->getVersion(), $installed, '>');
     }
 
     /**
-     * Get the installed version
+     * Get the installed version of the primary add-on component.
      *
-     * @return string|NULL NULL if not installed or a version string
+     * @return string|null
      */
     public function getInstalledVersion()
     {
@@ -203,14 +202,9 @@ class Addon
 
         // Extension
         if ($this->hasExtension()) {
-            $class = ucfirst($this->shortname) . '_ext';
+            $hook = ExtensionModel::getInstalledHook(ucfirst($this->shortname) . '_ext', $this->getVersion());
 
-            $addon = ee('Model')->get('Extension')
-                ->fields('version')
-                ->filter('class', $class)
-                ->first();
-
-            return $addon->version;
+            return $hook->version ?? null;
         }
 
         // Plugin

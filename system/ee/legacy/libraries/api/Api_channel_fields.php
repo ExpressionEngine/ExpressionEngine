@@ -401,13 +401,11 @@ class Api_channel_fields extends Api
     }
 
     /**
-     * Instantiate a fieldtype handler
+     * Instantiate a fieldtype handler within its package path.
      *
-     * Normally this method does not need to be called, it's here for
-     * convenience. Use setup_handler() unless you're 100% sure you
-     * need this.
-     *
-     * @access	private
+     * @param string $field_type
+     * @return EE_Fieldtype
+     * @throws \Throwable
      */
     public function &_instantiate_handler($field_type)
     {
@@ -416,22 +414,22 @@ class Api_channel_fields extends Api
 
         ee()->load->add_package_path($_ft_path);
 
-        $obj = new $class();
-
-        ee()->load->remove_package_path();
+        try {
+            $obj = new $class();
+        } finally {
+            ee()->load->remove_package_path();
+        }
 
         return $obj;
     }
 
     /**
-     * Route the call to the proper handler
+     * Call a fieldtype method within its package path.
      *
-     * Doing it this way so we don't have to pass objects around with PHP 4
-     * being annoying as it is.
-     *
-     * Using the name of the identical javascript function, and yes, I like it.
-     *
-     * @access	public
+     * @param string $method
+     * @param array $parameters
+     * @return mixed
+     * @throws \Throwable
      */
     public function apply($method, $parameters = array())
     {
@@ -439,17 +437,17 @@ class Api_channel_fields extends Api
 
         ee()->load->add_package_path($_ft_path, false);
 
-        $ft = & $this->field_types[$this->field_type];
+        try {
+            $ft = & $this->field_types[$this->field_type];
 
-        if (count($parameters)) {
-            $parameters = $this->custom_field_data_hook($ft, $method, $parameters);
+            if (count($parameters)) {
+                $parameters = $this->custom_field_data_hook($ft, $method, $parameters);
+            }
+
+            return call_user_func_array(array(&$ft, $method), array_values($parameters));
+        } finally {
+            ee()->load->remove_package_path($_ft_path);
         }
-
-        $res = call_user_func_array(array(&$ft, $method), array_values($parameters));
-
-        ee()->load->remove_package_path($_ft_path);
-
-        return $res;
     }
 
     /**
