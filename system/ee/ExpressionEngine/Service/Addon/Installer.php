@@ -161,9 +161,12 @@ class Installer
         }
 
         $classname = $this->addon->getExtensionClass();
-        $installed = Extension::getInstalledHook($classname);
+        if (! class_exists($classname)) {
+            return false;
+        }
 
         $version = $this->addon->getVersion();
+        $installed = Extension::getInstalledHook($classname, $version);
 
         // Module registration precedes the CP or CLI extension migration.
         if ($installed && ! $this instanceof $classname && method_exists($classname, 'update_extension')) {

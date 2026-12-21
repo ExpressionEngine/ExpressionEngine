@@ -11,6 +11,7 @@
 namespace ExpressionEngine\Cli\Commands;
 
 use ExpressionEngine\Cli\Cli;
+use ExpressionEngine\Service\Addon\Updater;
 
 /**
  * Command to uninstall addon
@@ -46,8 +47,10 @@ class CommandAddonsUninstall extends Cli
     protected $data = [];
 
     /**
-     * Run the command
-     * @return mixed
+     * Uninstall the selected add-on and discard unfinished updates.
+     *
+     * @return void
+     * @throws \Throwable
      */
     public function handle()
     {
@@ -91,6 +94,7 @@ class CommandAddonsUninstall extends Cli
 
             $addon->updateDashboardWidgets(true);
             $addon->updateProlets(true);
+            Updater::clear($addon);
         } catch (\Exception $e) {
             $this->info(lang('addons_not_installed'));
             $this->fail(addslashes($e->getMessage()));

@@ -160,39 +160,13 @@ class Addon
      */
     public function hasUpdate()
     {
+        if (Updater::pending($this)) {
+            return true;
+        }
+
         $installed = $this->getInstalledVersion();
-        if ($installed === null) {
-            return false;
-        }
 
-        $version = $this->getVersion();
-        $comparison = version_compare($version, $installed);
-        if ($comparison !== 0) {
-            return $comparison > 0;
-        }
-
-        // The primary component can be current after a later component failed.
-        $fieldtypes = array_keys($this->getFieldtypeNames());
-        if ($fieldtypes && ($this->hasModule() || count($fieldtypes) > 1)) {
-            $installedFields = ee('Model')->get('Fieldtype')
-                ->fields('version')
-                ->filter('name', 'IN', $fieldtypes)
-                ->all();
-
-            foreach ($installedFields as $fieldtype) {
-                if (version_compare($version, $fieldtype->version, '>')) {
-                    return true;
-                }
-            }
-        }
-
-        if ($this->hasExtension() && ($this->hasModule() || $fieldtypes)) {
-            $hook = ExtensionModel::getInstalledHook(ucfirst($this->shortname) . '_ext');
-
-            return $hook && version_compare($version, $hook->version, '>');
-        }
-
-        return false;
+        return $installed !== null && version_compare($this->getVersion(), $installed, '>');
     }
 
     /**
@@ -228,7 +202,7 @@ class Addon
 
         // Extension
         if ($this->hasExtension()) {
-            $hook = ExtensionModel::getInstalledHook(ucfirst($this->shortname) . '_ext');
+            $hook = ExtensionModel::getInstalledHook(ucfirst($this->shortname) . '_ext', $this->getVersion());
 
             return $hook->version ?? null;
         }

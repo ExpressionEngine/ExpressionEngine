@@ -61,6 +61,7 @@ class AddonsTest extends TestCase
      */
     protected function tearDown(): void
     {
+        ee()->config->resetConfig();
         ee()->resetMocks();
     }
 
@@ -82,6 +83,33 @@ class AddonsTest extends TestCase
         $this->expectExceptionCode(403);
 
         $this->makeController()->remove('placeholder');
+    }
+
+    /**
+     * A pending extension cannot supply listing metadata when extensions are disabled.
+     *
+     * @return void
+     * @throws \ReflectionException
+     */
+    public function testPendingHiddenExtensionDoesNotCreateAnIncompleteListing()
+    {
+        $addon = $this->getMockBuilder(stdClass::class)->addMethods([
+            'get', 'getPrefix', 'getVersion', 'hasModule', 'hasFieldtype', 'hasPlugin',
+        ])->getMock();
+        $addon->method('getPrefix')->willReturn('example');
+        $addon->method('getVersion')->willReturn('2.0');
+        $addons = $this->getMockBuilder(stdClass::class)->addMethods(['get', 'all'])->getMock();
+        $addons->method('all')->willReturn(['example' => $addon]);
+        $addons->method('get')->willReturn($addon);
+        ee()->setMock('Addon', $addons);
+        ee()->config->setItem('allow_extensions', 'n');
+        ee()->config->setItem('pending_addon_update_' . sha1('example'), json_encode([
+            'target' => '2.0', 'step' => 'extension', 'from' => '1.0',
+        ]));
+
+        $list = new \ReflectionMethod(Addons::class, 'getAllAddons');
+        \TestReflectionHelper::makeMethodAccessible($list);
+        $this->assertSame([], $list->invoke($this->makeController()));
     }
 
     /**

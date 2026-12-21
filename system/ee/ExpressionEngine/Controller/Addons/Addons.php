@@ -15,6 +15,7 @@ use Michelf\MarkdownExtra;
 use ExpressionEngine\Library\CP\Table;
 use ExpressionEngine\Model\Addon\Extension;
 use ExpressionEngine\Service\Addon\Mcp;
+use ExpressionEngine\Service\Addon\Updater;
 
 /**
  * Addons Controller
@@ -297,9 +298,10 @@ class Addons extends CP_Controller
     }
 
     /**
-     * Compiles a list of all available add-ons
+     * List available add-ons and any unfinished upgrades.
      *
      * @return array An associative array of add-on data
+     * @throws \Throwable
      */
     private function getAllAddons()
     {
@@ -314,13 +316,23 @@ class Addons extends CP_Controller
                 continue;
             }
 
-            $addon = $this->getExtension($name);
-            //$addon = array_merge($addon, $this->getJumpMenu($name));
-            $addon = array_merge($addon, $this->getFieldType($name));
-            $addon = array_merge($addon, $this->getPlugin($name));
-            $addon = array_merge($addon, $this->getModule($name));
+            $extension = $this->getExtension($name);
+            $fieldtype = $this->getFieldtype($name);
+            $plugin = $this->getPlugin($name);
+            $module = $this->getModule($name);
+            $addon = array_merge($extension, $fieldtype, $plugin, $module);
+
+            // Secondary components may have independent versions.
+            $primary = ! empty($module['installed']) ? $module : $fieldtype;
+            if (! empty($primary['installed']) && ! isset($primary['update'])) {
+                unset($addon['update']);
+            }
 
             if (! empty($addon)) {
+                if (Updater::pending($info)) {
+                    $addon['update'] = $info->getVersion();
+                }
+
                 if (file_exists($info->getPath() . '/README.md')) {
                     $addon['manual_url'] = ee('CP/URL')->make('addons/manual/' . $name);
                     $addon['manual_external'] = false;
@@ -368,108 +380,9 @@ class Addons extends CP_Controller
             $addon_info = ee('pro:Addon')->get($addon);
             $party = ($addon_info->getAuthor() == 'ExpressionEngine') ? 'first' : 'third';
 
-            $addon_info->updateConsentRequests();
-
-            $module = $this->getModule($addon);
-            if (
-                ! empty($module)
-                && $module['installed'] === true
-                && array_key_exists('update', $module)
-            ) {
-                $installed = ee()->addons->get_installed('modules', true);
-
-                $class = $addon_info->getInstallerClass();
-                $version = $installed[$addon]['module_version'];
-
-                ee()->load->add_package_path($installed[$addon]['path']);
-
-                $UPD = new $class();
-
-                $name = $module['name'];
-
-                if ($UPD->update($version) !== false) {
-                    $new_version = $addon_info->getVersion();
-                    if (version_compare($version, $new_version, '<')) {
-                        $module = ee('Model')->get('Module', $installed[$addon]['module_id'])
-                            ->first();
-                        $module->module_version = $new_version;
-                        $module->save();
-
-                        $updated[$party][$addon] = $name;
-                    }
-                }
+            if ((new Updater($addon_info))->run(true)) {
+                $updated[$party][$addon] = $addon_info->getName();
             }
-
-            $fieldtype = $this->getFieldtype($addon);
-            if (
-                ! empty($fieldtype)
-                && $fieldtype['installed'] === true
-                && array_key_exists('update', $fieldtype)
-            ) {
-                ee()->api_channel_fields->include_handler($addon);
-                $FT = ee()->api_channel_fields->setup_handler($addon, true);
-                $update_ft = false;
-                if (!method_exists($FT, 'update')) {
-                    $update_ft = true;
-                } else {
-                    if ($FT->update($fieldtype['version']) !== false) {
-                        if (ee()->api_channel_fields->apply('update', array($fieldtype['version'])) !== false) {
-                            $update_ft = true;
-                        }
-                    }
-                }
-                if ($update_ft) {
-                    $model = ee('Model')->get('Fieldtype')
-                        ->filter('name', $addon)
-                        ->first();
-
-                    $model->version = $addon_info->getVersion();
-                    $model->save();
-
-                    if (! isset($updated[$party][$addon])) {
-                        $updated[$party][$addon] = $fieldtype['name'];
-                    }
-                }
-            }
-
-            $extension = $this->getExtension($addon, true);
-            if (isset($extension['model'])) {
-                $extension['model']->updateVersion($extension['update'], $addon_info->getExtensionClass());
-
-                if (! isset($updated[$party][$addon])) {
-                    $updated[$party][$addon] = $extension['name'];
-                }
-            }
-
-            $plugin = $this->getPlugin($addon);
-            if (
-                ! empty($plugin)
-                && $plugin['installed'] === true
-                && array_key_exists('update', $plugin)
-            ) {
-                $typography = 'n';
-
-                if ($addon_info->get('plugin.typography')) {
-                    $typography = 'y';
-                }
-
-                $model = ee('Model')->get('Plugin')
-                    ->filter('plugin_package', $plugin['package'])
-                    ->first();
-
-                $model->plugin_name = $plugin['name'];
-                $model->plugin_package = $plugin['package'];
-                $model->plugin_version = $addon_info->getVersion();
-                $model->is_typography_related = $typography;
-                $model->save();
-
-                if (! isset($updated[$party][$addon])) {
-                    $updated[$party][$addon] = $plugin['name'];
-                }
-            }
-
-            $addon_info->updateDashboardWidgets();
-            $addon_info->updateProlets();
         }
 
         // The installed add-ons are part of what the license is checked against
@@ -750,6 +663,7 @@ class Addons extends CP_Controller
                 $info->updateDashboardWidgets(true);
                 $info->updateProlets(true);
             }
+            Updater::clear($info);
         }
 
         ee('CP/JumpMenu')->clearAllCaches();
@@ -1287,11 +1201,10 @@ class Addons extends CP_Controller
      * Get data on an extension
      *
      * @param string $name
-     * @param bool $prepare_update Include the installed hook for migration.
      * @return array
      * @throws \Throwable
      */
-    private function getExtension($name, $prepare_update = false)
+    private function getExtension($name)
     {
         if (ee()->config->item('allow_extensions') != 'y') {
             return array();
@@ -1324,7 +1237,7 @@ class Addons extends CP_Controller
             'class' => $class_name,
         );
 
-        $extension = Extension::getInstalledHook($class_name);
+        $extension = Extension::getInstalledHook($class_name, $info->getVersion());
 
         if ($extension) {
             $data['version'] = $extension->version;
@@ -1356,9 +1269,6 @@ class Addons extends CP_Controller
                 && method_exists($class_name, 'update_extension')
             ) {
                 $data['update'] = $info->getVersion();
-                if ($prepare_update) {
-                    $data['model'] = $extension;
-                }
             }
 
             if ($info->get('settings_exist')) {

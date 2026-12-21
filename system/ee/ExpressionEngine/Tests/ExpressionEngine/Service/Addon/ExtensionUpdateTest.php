@@ -16,6 +16,8 @@ use ExpressionEngine\Model\Addon\Extension as Hook;
 use ExpressionEngine\Service\Addon\Addon;
 use ExpressionEngine\Service\Addon\Extension;
 use ExpressionEngine\Service\Addon\Installer;
+use ExpressionEngine\Service\Addon\Updater;
+use ExpressionEngine\Library\Data\Collection;
 use ExpressionEngine\Service\Model\Facade;
 use ExpressionEngine\Service\Model\Query\Builder;
 use PHPUnit\Framework\TestCase;
@@ -34,8 +36,11 @@ class ExtensionUpdateTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->addon = $this->getMockBuilder(\stdClass::class)
-            ->addMethods(['hasExtension', 'getPrefix', 'getVersion', 'getExtensionClass'])->getMock();
+        $this->addon = $this->getMockBuilder(\stdClass::class)->addMethods([
+            'getName', 'getPath', 'getPrefix', 'getVersion', 'updateConsentRequests', 'hasModule',
+            'hasInstaller', 'getInstallerClass', 'getFieldtypeNames', 'hasExtension', 'getExtensionClass',
+            'hasPlugin', 'updateDashboardWidgets', 'updateProlets',
+        ])->getMock();
         $this->addon->method('getPrefix')->willReturn('example');
         $this->addon->method('getVersion')->willReturn('2.0');
 
@@ -46,6 +51,12 @@ class ExtensionUpdateTest extends TestCase
         $this->models->method('get')->willReturn($this->query);
         $this->db = $this->createMock(\eeDbArMock::class);
         $this->db->method('where')->willReturnSelf();
+        $config = $this->getMockBuilder(\eeSingletonConfigMock::class)->addMethods(['set_item'])->getMock();
+        $config->setItem('allow_extensions', 'y');
+        $config->method('set_item')->willReturnCallback([$config, 'setItem']);
+        ee()->setMock('config', $config);
+        $loader = $this->getMockBuilder(\eeSingletonLoadMock::class)->addMethods(['add_package_path', 'remove_package_path'])->getMock();
+        ee()->setMock('load', $loader);
         ee()->setMock('Model', $this->models);
         ee()->setMock('db', $this->db);
         ee()->setMock('extensions', (object) ['version_numbers' => [], 'calls' => []]);
@@ -58,6 +69,7 @@ class ExtensionUpdateTest extends TestCase
      */
     protected function tearDown(): void
     {
+        ee()->config->resetConfig();
         ee()->resetMocks();
     }
 
@@ -161,68 +173,62 @@ class ExtensionUpdateTest extends TestCase
     }
 
     /**
-     * A newly added, current hook must not hide an older enabled hook.
+     * A new active hook must not hide the original version or disable its siblings.
      *
+     * @testWith ["y"]
+     *           ["Y"]
+     * @param string $enabled
      * @return void
-     * @throws \ReflectionException
      */
-    public function testCliPrefersTheFirstInstalledEnabledHook()
+    public function testNewActiveHookDoesNotHideAnOlderDisabledHook($enabled)
     {
-        $order = [];
-        $this->query->expects($this->exactly(2))->method('order')
-            ->willReturnCallback(function ($column, $direction) use (&$order) {
-                $order[$column] = $direction;
+        $old = $this->hook()->fill(['enabled' => 'n']);
+        $new = $this->hook()->fill(['version' => '2.0', 'enabled' => $enabled]);
+        $this->query->method('first')->willReturn($new);
+        $this->query->method('all')->willReturn(new Collection([$old, $new]));
 
-                return $this->query;
-            });
+        $hook = Hook::getInstalledHook('Example_ext', '2.0');
 
-        $this->update(DirectExtension::class, $this->hook());
-
-        $this->assertSame(['enabled' => 'desc', 'extension_id' => 'asc'], $order);
+        $this->assertSame('1.0', $hook->version);
+        $this->assertTrue($hook->enabled);
     }
 
     /**
-     * A current primary component must leave unfinished components eligible for retry.
+     * Only a pending step for this release can requeue a current package.
      *
-     * @testWith ["extension", "1.0", true]
-     *           ["fieldtype", "1.0", true]
-     *           ["sibling", "1.0", true]
-     *           ["extension", "2.0", false]
-     *           ["extension", "2.1", false]
-     * @param string $component
-     * @param string $version
+     * @testWith [null, false]
+     *           ["1.5", false]
+     *           ["2.0", true]
+     * @param string|null $target
      * @param bool $expected
      * @return void
      */
-    public function testCurrentComponentDoesNotHidePendingUpdates($component, $version, $expected)
+    public function testCurrentPackageNeedsAnExplicitRetry($target, $expected)
     {
         $provider = $this->createMock(Provider::class);
         $provider->method('getPrefix')->willReturn('example');
         $provider->method('getVersion')->willReturn('2.0');
         $provider->method('getPath')->willReturn(__DIR__);
         $addon = $this->getMockBuilder(Addon::class)->setConstructorArgs([$provider])
-            ->onlyMethods(['getInstalledVersion', 'hasModule', 'hasExtension', 'getFieldtypeNames'])->getMock();
+            ->onlyMethods(['getInstalledVersion'])->getMock();
         $addon->method('getInstalledVersion')->willReturn('2.0');
-        $addon->method('hasModule')->willReturn($component !== 'sibling');
-        $addon->method('hasExtension')->willReturn($component === 'extension');
-        $fields = $component === 'extension' ? [] : ['example' => 'Example'];
-        if ($component === 'sibling') {
-            $fields['example_extra'] = 'Extra';
+        $this->models->expects($this->never())->method('get');
+
+        if ($target) {
+            ee()->config->setItem('pending_addon_update_' . sha1('example'), json_encode([
+                'target' => $target, 'step' => 'widgets', 'from' => null,
+            ]));
         }
-        $addon->method('getFieldtypeNames')->willReturn($fields);
-        $this->query->method('fields')->willReturnSelf();
-        $this->query->method('first')->willReturn($this->hook()->fill(['version' => $version]));
-        $this->query->method('all')->willReturn([(object) ['version' => $version]]);
 
         $this->assertSame($expected, $addon->hasUpdate());
+        Updater::clear($addon);
+        $this->assertFalse($addon->hasUpdate());
     }
 
     /**
      * Fail the command without advancing hooks or printing a completion message.
      *
-     * @testWith ["decline", false]
-     *           ["fieldtype", false]
-     *           ["throw", true]
+     * @testWith ["throw", true]
      *           ["missing", false]
      * @param string $failure
      * @param bool $all
@@ -230,40 +236,23 @@ class ExtensionUpdateTest extends TestCase
      */
     public function testCliReportsFailedUpdatesAndLeavesHooksPending($failure, $all)
     {
-        $addon = $this->getMockBuilder(\stdClass::class)->addMethods([
-            'getName', 'getPath', 'getPrefix', 'getVersion', 'updateConsentRequests', 'hasModule',
-            'hasInstaller', 'getInstallerClass', 'hasFieldtype', 'getFieldtypeNames', 'hasExtension', 'getExtensionClass',
-            'hasPlugin', 'updateDashboardWidgets', 'updateProlets',
-        ])->getMock();
-        $addon->method('getPrefix')->willReturn('example');
-        $addon->method('getVersion')->willReturn('2.0');
+        $addon = $this->addon;
+        $addon->method('getFieldtypeNames')->willReturn([]);
         $addon->method('hasExtension')->willReturn(true);
         $addon->method('getExtensionClass')->willReturn($failure === 'missing' ? 'Missing_ext' : DirectExtension::class);
         $addon->method('hasModule')->willReturn(true);
         $addon->method('hasInstaller')->willReturn(true);
-        $addon->expects($failure === 'decline' ? $this->once() : $this->never())->method('getInstallerClass')
-            ->willReturn(DecliningInstaller::class);
+        $addon->expects($this->never())->method('getInstallerClass');
 
-        $module = (object) ['module_version' => $failure === 'decline' ? '1.0' : '2.0'];
-        $addon->method('hasFieldtype')->willReturn($failure === 'fieldtype');
-        if ($failure === 'fieldtype') {
-            $addon->method('getFieldtypeNames')->willReturn(['example' => 'Example']);
-            $api = $this->getMockBuilder(\stdClass::class)->addMethods(['include_handler', 'setup_handler', 'apply'])->getMock();
-            $api->method('setup_handler')->willReturn(new DecliningInstaller());
-            $api->expects($this->once())->method('apply')->with('update', ['1.0'])->willReturn(false);
-            ee()->setMock('legacy_api', $this->createMock(\Api::class));
-            ee()->setMock('api_channel_fields', $api);
-        }
-        $this->query->method('first')->willReturnOnConsecutiveCalls($module, $this->hook());
-        $this->db->expects($this->never())->method('update');
+        $module = (object) ['module_version' => '2.0'];
+        $this->query->method('first')->willReturn($module);
+        $this->query->method('all')->willReturn(new Collection([$this->hook()]));
         ee()->extensions->failure = new \RuntimeException('Migration failed');
         $addons = $this->getMockBuilder(\stdClass::class)->addMethods(['get'])->getMock();
         $addons->method('get')->willReturn($addon);
         ee()->setMock('pro:Addon', $addons);
         ee()->setMock('router', $this->getMockBuilder(\stdClass::class)->addMethods(['set_class'])->getMock());
-        $loader = $this->getMockBuilder(\eeSingletonLoadMock::class)->addMethods(['add_package_path', 'remove_package_path'])->getMock();
-        $loader->expects($this->once())->method('remove_package_path');
-        ee()->setMock('load', $loader);
+        ee()->load->expects($this->once())->method('remove_package_path');
 
         $command = $this->getMockBuilder(CommandAddonsUpdate::class)->disableOriginalConstructor()
             ->onlyMethods(['option', 'getAddonList', 'info', 'error', 'fail'])->getMock();
@@ -271,8 +260,6 @@ class ExtensionUpdateTest extends TestCase
         $command->method('getAddonList')->willReturn(['example' => []]);
         $command->method('info')->with($this->logicalNot($this->stringContains('complete')));
         $error = [
-            'decline' => 'command_update_updater_failed',
-            'fieldtype' => 'command_update_updater_failed',
             'missing' => 'extension_class_does_not_exist',
             'throw' => 'Migration failed',
         ];
@@ -282,6 +269,254 @@ class ExtensionUpdateTest extends TestCase
 
         $this->assertCount($failure === 'throw' ? 1 : 0, ee()->extensions->calls);
         $this->assertSame([], ee()->extensions->version_numbers);
+    }
+
+    /**
+     * Retry a failed extension even if it wrote a current hook before throwing.
+     *
+     * @return void
+     */
+    public function testCliFailureResumesInControlPanelWithOriginalVersion()
+    {
+        $addon = $this->addon;
+        $addon->method('getFieldtypeNames')->willReturn([]);
+        $addon->method('hasExtension')->willReturn(true);
+        $addon->method('getExtensionClass')->willReturn(DirectExtension::class);
+        $addon->expects($this->once())->method('updateConsentRequests');
+        $hook = $this->hook();
+        $this->query->method('all')->willReturn(new Collection([$hook]));
+        ee()->extensions->failure = new \RuntimeException('Migration failed');
+
+        try {
+            (new Updater($addon))->run();
+            $this->fail('The extension failure was ignored.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(ee()->extensions->failure, $e);
+        }
+
+        $this->assertSame(['target' => '2.0', 'step' => 'extension', 'from' => '1.0'], Updater::pending($addon));
+        $hook->version = '2.0';
+        unset(ee()->extensions->failure);
+
+        $this->assertTrue((new Updater($addon))->run(true));
+        $this->assertSame(['1.0', '1.0'], array_column(ee()->extensions->calls, 0));
+        $this->assertNull(Updater::pending($addon));
+    }
+
+    /**
+     * A module or fieldtype no-op must allow later components to finish.
+     *
+     * @return void
+     */
+    public function testNoOpComponentsDoNotBlockTheExtension()
+    {
+        $addon = $this->addon;
+        $addon->method('hasModule')->willReturn(true);
+        $addon->method('hasInstaller')->willReturn(true);
+        $addon->method('getInstallerClass')->willReturn(DecliningInstaller::class);
+        $addon->method('getFieldtypeNames')->willReturn(['example' => 'Example']);
+        $addon->method('hasExtension')->willReturn(true);
+        $addon->method('getExtensionClass')->willReturn(DirectExtension::class);
+        $addon->expects($this->once())->method('updateProlets');
+        $module = (object) ['module_version' => '1.0'];
+        $field = (object) ['version' => '1.2'];
+        $this->query->method('first')->willReturnOnConsecutiveCalls($module, $field, $field);
+        $this->query->method('all')->willReturn(new Collection([$this->hook()]));
+
+        $handler = $this->createMock(DecliningInstaller::class);
+        $handler->expects($this->once())->method('update')->with('1.2')->willReturn(false);
+        $this->fieldtypeApi($handler);
+
+        $this->assertTrue((new Updater($addon))->run());
+        $this->assertSame('1.0', $module->module_version);
+        $this->assertSame('1.2', $field->version);
+        $this->assertSame(['1.0'], array_column(ee()->extensions->calls, 0));
+        $this->assertNull(Updater::pending($addon));
+    }
+
+    /**
+     * A current or uninstalled fieldtype cannot block an unrelated update.
+     *
+     * @testWith ["2.0"]
+     *           ["2.1"]
+     *           [null]
+     * @param string|null $version
+     * @return void
+     */
+    public function testSkipFieldtypeBeforeConstruction($version)
+    {
+        $this->addon->method('getFieldtypeNames')->willReturn(['example' => 'Example']);
+        $this->addon->method('hasExtension')->willReturn(true);
+        $this->addon->method('getExtensionClass')->willReturn(DirectExtension::class);
+        $this->query->method('first')->willReturn($version ? (object) ['version' => $version] : null);
+        $this->query->method('all')->willReturn(new Collection([$this->hook()]));
+        $this->fieldtypeApi(null)->expects($this->never())->method('include_handler');
+
+        $this->assertTrue((new Updater($this->addon))->run());
+        $this->assertSame(['1.0'], array_column(ee()->extensions->calls, 0));
+    }
+
+    /**
+     * A current extension may intentionally use a different version from its module.
+     *
+     * @return void
+     */
+    public function testExtensionNoOpKeepsItsVersionAndClearsTheRetry()
+    {
+        $this->addon->method('getFieldtypeNames')->willReturn([]);
+        $this->addon->method('hasExtension')->willReturn(true);
+        $this->addon->method('getExtensionClass')->willReturn(DecliningExtension::class);
+        $this->query->method('all')->willReturn(new Collection([$this->hook()]));
+        $this->db->method('update')->with('config', $this->anything(), $this->anything());
+
+        $this->assertTrue((new Updater($this->addon))->run());
+        $this->assertSame(['1.0'], ee()->extensions->calls);
+        $this->assertSame([], ee()->extensions->version_numbers);
+        $this->assertNull(Updater::pending($this->addon));
+    }
+
+    /**
+     * An optional extension without installed hooks must never load its class.
+     *
+     * @return void
+     */
+    public function testUninstalledExtensionIsNotLoaded()
+    {
+        $this->addon->method('getFieldtypeNames')->willReturn([]);
+        $this->addon->method('hasExtension')->willReturn(true);
+        $this->addon->expects($this->never())->method('getExtensionClass');
+        $this->query->method('all')->willReturn(new Collection([]));
+
+        $this->assertTrue((new Updater($this->addon))->run());
+    }
+
+    /**
+     * Fieldtype constructors can migrate the table and updaters can replace its row.
+     *
+     * @testWith [true, false]
+     *           [true, true]
+     *           [false, false]
+     * @param bool $constructorUpdated
+     * @param bool $retry
+     * @return void
+     */
+    public function testFieldtypeUsesFreshStateAroundMigration($constructorUpdated, $retry)
+    {
+        $this->addon->method('getFieldtypeNames')->willReturn(['example' => 'Example']);
+        $stored = (object) ['version' => '1.0'];
+        $this->query->method('first')->willReturnCallback(function () use (&$stored) {
+            return $stored;
+        });
+
+        $replacement = $this->hook();
+        $replacement->expects($constructorUpdated ? $this->never() : $this->once())->method('save');
+        $handler = $this->createMock(DecliningInstaller::class);
+        $handler->expects($constructorUpdated ? $this->never() : $this->once())->method('update')
+            ->with('1.0')->willReturnCallback(function () use (&$stored, $replacement) {
+                $stored = $replacement;
+
+                return true;
+            });
+        $api = $this->fieldtypeApi($handler);
+        $api->method('include_handler')->willReturnCallback(function () use (&$stored, $constructorUpdated, &$retry) {
+            if ($retry) {
+                $retry = false;
+                throw new \RuntimeException('Setup failed');
+            }
+
+            if ($constructorUpdated) {
+                $stored = (object) ['version' => '2.0'];
+            }
+        });
+
+        if ($retry) {
+            try {
+                (new Updater($this->addon))->run();
+                $this->fail('The setup failure was ignored.');
+            } catch (\RuntimeException $e) {
+                $this->assertSame('Setup failed', $e->getMessage());
+            }
+            $this->assertSame('1.0', Updater::pending($this->addon)['from']);
+        }
+
+        $this->assertTrue((new Updater($this->addon))->run());
+        $this->assertSame('2.0', $stored->version);
+        $this->assertNull(Updater::pending($this->addon));
+    }
+
+    /**
+     * Resume only the failed fieldtype, even if it wrote its version before throwing.
+     *
+     * @return void
+     */
+    public function testRetryResumesAtSecondFieldtype()
+    {
+        $this->addon->method('getFieldtypeNames')->willReturn(['one' => 'First', 'two' => 'Second']);
+        $handler = $this->createMock(DecliningInstaller::class);
+        $calls = [];
+        $handler->method('update')->willReturnCallback(function ($version) use (&$calls) {
+            $calls[] = $version;
+            if (count($calls) === 2) {
+                throw new \RuntimeException('Second migration failed');
+            }
+
+            return true;
+        });
+        $this->fieldtypeApi($handler);
+        $current = (object) ['version' => '2.0'];
+        $one = (object) ['version' => '1.0'];
+        $two = (object) ['version' => '1.5'];
+        $this->query->method('first')->willReturnOnConsecutiveCalls(
+            $one, $one, $current, $two, $two, $current, $current, $current
+        );
+        ee()->load->expects($this->exactly(5))->method('remove_package_path');
+        try {
+            (new Updater($this->addon))->run();
+            $this->fail('The second fieldtype failure was ignored.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Second migration failed', $e->getMessage());
+        }
+
+        $this->assertSame('fieldtype:two', Updater::pending($this->addon)['step']);
+        $this->assertTrue((new Updater($this->addon))->run(true));
+        $this->assertSame(['1.0', '1.5', '1.5'], $calls);
+        $this->assertNull(Updater::pending($this->addon));
+    }
+
+    /**
+     * Install a fieldtype handler that must receive its migration call directly.
+     *
+     * @param object|null $handler
+     * @return object
+     */
+    private function fieldtypeApi($handler)
+    {
+        $api = $this->getMockBuilder(\stdClass::class)->addMethods(['include_handler', 'setup_handler', 'apply'])->getMock();
+        $api->method('setup_handler')->willReturn($handler);
+        $api->expects($this->never())->method('apply');
+        ee()->setMock('legacy_api', $this->createMock(\Api::class));
+        ee()->setMock('api_channel_fields', $api);
+
+        return $api;
+    }
+
+    /**
+     * An exception during handler construction must also release the package path.
+     *
+     * @return void
+     */
+    public function testThrowingFieldtypeConstructorReleasesItsPackagePath()
+    {
+        require_once SYSPATH . 'ee/legacy/libraries/api/Api_channel_fields.php';
+
+        ee()->load->expects($this->once())->method('remove_package_path');
+
+        $api = new \Api_channel_fields();
+        $api->ft_paths['example'] = '/example/';
+        $api->field_types['example'] = ThrowingFieldtype::class;
+
+        $this->expectException(\RuntimeException::class);
+        $api->_instantiate_handler('example');
     }
 
     /**
@@ -351,7 +586,8 @@ class ExtensionUpdateTest extends TestCase
         $added = $this->getMockBuilder(Hook::class)->onlyMethods(['save'])->getMock();
         $installed->expects($this->once())->method('save');
         $added->expects($this->once())->method('save');
-        $this->query->method('first')->willReturnOnConsecutiveCalls($installed, $installed, null);
+        $this->query->method('all')->willReturn(new Collection([$installed]));
+        $this->query->method('first')->willReturnOnConsecutiveCalls($installed, null);
         $this->models->expects($this->once())->method('make')
             ->willReturnCallback(function ($name, $values) use ($added) {
                 return $added->set($values);
@@ -417,6 +653,7 @@ class ExtensionUpdateTest extends TestCase
         $this->addon->method('hasExtension')->willReturn(true);
         $hook = $this->getMockBuilder(Hook::class)->onlyMethods(['save'])->getMock();
         $hook->expects($this->once())->method('save');
+        $this->query->method('all')->willReturn(new Collection([]));
         $this->models->method('make')->willReturnCallback(function ($name, $values) use ($hook) {
             return $hook->set($values);
         });
@@ -470,18 +707,33 @@ class ExtensionUpdateTest extends TestCase
      */
     private function update($class, $hook)
     {
-        $this->query->method('first')->willReturn($hook);
-        $command = (new \ReflectionClass(CommandAddonsUpdate::class))->newInstanceWithoutConstructor();
+        $this->addon->method('getExtensionClass')->willReturn($class);
+        $this->addon->method('hasExtension')->willReturn(true);
+        $this->query->method('all')->willReturn(new Collection([$hook]));
+        $command = new Updater($this->addon);
         $method = new \ReflectionMethod($command, 'updateExtension');
         \TestReflectionHelper::makeMethodAccessible($method);
-        $method->invoke($command, $this->addon, '2.0', $class);
+        $method->invoke($command, false);
+    }
+}
+
+class ThrowingFieldtype
+{
+    /**
+     * Simulate a broken fieldtype constructor.
+     *
+     * @throws \RuntimeException
+     */
+    public function __construct()
+    {
+        throw new \RuntimeException('Failed fieldtype constructor');
     }
 }
 
 class DecliningInstaller
 {
     /**
-     * Decline the module upgrade before any hook migration can run.
+     * Report that no component changes are required.
      *
      * @param string $version
      * @return bool
@@ -517,6 +769,22 @@ class DirectExtension extends Installer
         if (isset(ee()->extensions->failure)) {
             throw ee()->extensions->failure;
         }
+    }
+}
+
+class DecliningExtension extends DirectExtension
+{
+    /**
+     * Report that the extension is already current.
+     *
+     * @param string $version
+     * @return bool
+     */
+    public function update_extension($version)
+    {
+        ee()->extensions->calls[] = $version;
+
+        return false;
     }
 }
 

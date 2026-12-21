@@ -11,7 +11,7 @@
 namespace ExpressionEngine\Cli\Commands;
 
 use ExpressionEngine\Cli\Cli;
-use ExpressionEngine\Model\Addon\Extension;
+use ExpressionEngine\Service\Addon\Updater;
 
 /**
  * Update installed add-ons.
@@ -104,103 +104,16 @@ class CommandAddonsUpdate extends Cli
 
         $this->info(sprintf(lang('command_addons_update_in_progress'), $addon->getName()));
 
-        ee()->load->add_package_path($addon->getPath());
-        ee()->lang->loadfile($addon->getPrefix(), '', false);
-
         try {
-            $version = $addon->getVersion();
-            $extensionClass = $addon->hasExtension() ? $addon->getExtensionClass() : null;
-            if ($extensionClass && ! class_exists($extensionClass)) {
-                $file = $addon->getPath() . '/ext.' . $addon->getPrefix() . '.php';
-                throw new \RuntimeException(str_replace(['%c', '%f'], [$extensionClass, $file], lang('extension_class_does_not_exist')));
-            }
-
-            $addon->updateConsentRequests();
-
-            if ($addon->hasModule() && $addon->hasInstaller()) {
-                $module = ee('Model')->get('Module')->filter('module_name', ucfirst($addon->getPrefix()))->first();
-                if (version_compare($version, $module->module_version, '>')) {
-                    $class = $addon->getInstallerClass();
-                    $UPD = new $class();
-                    if ($UPD->update($module->module_version) === false) {
-                        throw new \RuntimeException(lang('command_update_updater_failed') . ' ' . $class);
-                    }
-
-                    $module->module_version = $version;
-                    $module->save();
-                }
-            }
-            if ($addon->hasFieldtype()) {
-                $fts = $addon->getFieldtypeNames();
-                ee()->load->library('api');
-                ee()->legacy_api->instantiate('channel_fields');
-                foreach ($fts as $shortName => $name) {
-                    $fieldtype = ee('Model')->get('Fieldtype')
-                        ->filter('name', $shortName)
-                        ->first();
-
-                    if (! $fieldtype || version_compare($fieldtype->version, $version, '>=')) {
-                        continue;
-                    }
-
-                    ee()->api_channel_fields->include_handler($shortName);
-                    $FT = ee()->api_channel_fields->setup_handler($shortName, true);
-                    if (method_exists($FT, 'update') && ee()->api_channel_fields->apply('update', [$fieldtype->version]) === false) {
-                        throw new \RuntimeException(lang('command_update_updater_failed') . ' ' . $shortName);
-                    }
-
-                    $fieldtype->version = $version;
-                    $fieldtype->save();
-                }
-            }
-            if ($extensionClass) {
-                $this->updateExtension($addon, $version, $extensionClass);
-            }
-            if ($addon->hasPlugin()) {
-                $model = ee('Model')->get('Plugin')->filter('plugin_package', $addon->getPrefix())->first();
-                if (! $model) {
-                    $model = ee('Model')->make('Plugin');
-                }
-                $model->set([
-                    'plugin_name' => $addon->getName(),
-                    'plugin_package' => $addon->getPrefix(),
-                    'plugin_version' => $addon->getVersion(),
-                    'is_typography_related' => $addon->get('plugin.typography') ? 'y' : 'n'
-                ]);
-                $model->save();
-            }
-
-            $addon->updateDashboardWidgets();
-            $addon->updateProlets();
+            (new Updater($addon))->run();
         } catch (\Throwable $e) {
             $this->error($e->getMessage());
 
             return false;
-        } finally {
-            ee()->load->remove_package_path($addon->getPath());
         }
 
         $this->info(sprintf(lang('command_addons_update_complete'), $addon->getName()));
 
         return true;
-    }
-
-    /**
-     * Migrate an installed extension while preserving its disabled state.
-     *
-     * @param \ExpressionEngine\Service\Addon\Addon $addon
-     * @param string $version
-     * @param string $class
-     * @return void
-     * @throws \Throwable
-     */
-    private function updateExtension($addon, $version, $class)
-    {
-        $installedExtension = Extension::getInstalledHook(ucfirst($addon->getPrefix()) . '_ext');
-        if (! $installedExtension || version_compare($installedExtension->version, $version, '>=')) {
-            return;
-        }
-
-        $installedExtension->updateVersion($version, method_exists($class, 'update_extension') ? $class : null);
     }
 }

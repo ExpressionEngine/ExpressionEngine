@@ -401,13 +401,11 @@ class Api_channel_fields extends Api
     }
 
     /**
-     * Instantiate a fieldtype handler
+     * Instantiate a fieldtype handler within its package path.
      *
-     * Normally this method does not need to be called, it's here for
-     * convenience. Use setup_handler() unless you're 100% sure you
-     * need this.
-     *
-     * @access	private
+     * @param string $field_type
+     * @return EE_Fieldtype
+     * @throws \Throwable
      */
     public function &_instantiate_handler($field_type)
     {
@@ -416,9 +414,11 @@ class Api_channel_fields extends Api
 
         ee()->load->add_package_path($_ft_path);
 
-        $obj = new $class();
-
-        ee()->load->remove_package_path();
+        try {
+            $obj = new $class();
+        } finally {
+            ee()->load->remove_package_path();
+        }
 
         return $obj;
     }
