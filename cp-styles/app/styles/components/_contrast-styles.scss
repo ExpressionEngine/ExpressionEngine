@@ -264,6 +264,14 @@ body[data-theme="contrast"] {
   // Form controls
   // -------------------------------------------------------------------
 
+  .note-fieldtype {
+    border: 1px solid var(--ee-border-dark);
+  }
+
+  .note-fieldtype__icon {
+    border-right: 1px solid currentColor;
+  }
+
   .field-control.with-input-shortcut .input-shortcut {
     color: color(text-tertiary);
     background-color: color(bg-10);

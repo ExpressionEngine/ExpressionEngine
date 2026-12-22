@@ -50361,6 +50361,12 @@ body[data-theme=contrast] .fieldset-invalid > .field-control .c-colorpicker-inpu
 body[data-theme=contrast] .panel__with-border {
   border: 1px solid var(--ee-border);
 }
+body[data-theme=contrast] .note-fieldtype {
+  border: 1px solid var(--ee-border-dark);
+}
+body[data-theme=contrast] .note-fieldtype__icon {
+  border-right: 1px solid currentColor;
+}
 body[data-theme=contrast] .field-control.with-input-shortcut .input-shortcut {
   color: var(--ee-text-tertiary);
   background-color: var(--ee-bg-10);
