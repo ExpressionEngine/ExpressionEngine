@@ -1104,7 +1104,15 @@ class CI_DB_active_record extends CI_DB_driver
             $this->from($table);
         }
 
+        $cached_orderby = $this->ar_cache_orderby;
+        if (empty($this->ar_groupby) && empty($this->ar_cache_groupby)) {
+            $this->ar_orderby = array();
+            $this->ar_order = false;
+            $this->ar_cache_orderby = array();
+        }
+
         $sql = $this->_compile_select($this->_count_string . $this->_protect_identifiers('numrows'));
+        $this->ar_cache_orderby = $cached_orderby;
 
         $query = $this->query($sql);
         $this->_reset_select();
