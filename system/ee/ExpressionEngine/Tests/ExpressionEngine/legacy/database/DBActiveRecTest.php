@@ -375,6 +375,49 @@ PHP;
         $this->assertNotEmpty($driver->queries);
     }
 
+    public function testCountAllResultsOmitsOrderByUnlessGrouped(): void
+    {
+        $driver = new DBActiveRecHarness([]);
+        $driver->queryResponse = new DBActiveRecQueryResultStub(1, (object) ['numrows' => '4']);
+
+        $count = $driver->from('exp_channel_titles')
+            ->where('status', 'open')
+            ->order_by('entry_date', 'desc')
+            ->count_all_results();
+
+        $this->assertSame(4, $count);
+        $this->assertStringNotContainsString('ORDER BY', $driver->queries[0]);
+
+        // Cached ORDER BY should be omitted from count_all_results() but preserved for get()
+        $driver = new DBActiveRecHarness([]);
+        $driver->queryResponse = new DBActiveRecQueryResultStub(1, (object) ['numrows' => '6']);
+
+        $driver->start_cache();
+        $driver->from('exp_channel_titles');
+        $driver->order_by('entry_date', 'desc');
+        $driver->stop_cache();
+
+        $this->assertSame(6, $driver->count_all_results());
+        $this->assertStringNotContainsString('ORDER BY', $driver->queries[0]);
+
+        $driver->get();
+        $this->assertStringContainsString('ORDER BY [entry_date] desc', $driver->queries[1]);
+        $driver->flush_cache();
+
+        // Grouped count queries should preserve ORDER BY
+        $driver = new DBActiveRecHarness([]);
+        $driver->queryResponse = new DBActiveRecQueryResultStub(1, (object) ['numrows' => '3']);
+
+        $count = $driver->from('exp_channel_titles')
+            ->group_by('channel_id')
+            ->order_by('entry_date', 'desc')
+            ->count_all_results();
+
+        $this->assertSame(3, $count);
+        $this->assertStringContainsString('GROUP BY [channel_id]', $driver->queries[0]);
+        $this->assertStringContainsString('ORDER BY [entry_date] desc', $driver->queries[0]);
+    }
+
     public function testInsertAndInsertBatchVariants(): void
     {
         $driver = new DBActiveRecHarness([]);
