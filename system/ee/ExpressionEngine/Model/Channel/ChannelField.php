@@ -287,21 +287,29 @@ class ChannelField extends FieldModel
 
     private function removeFromLayouts()
     {
-        foreach ($this->getRelatedChannelLayouts() as $channel_layout) {
+        // Pivot records linking this field to channels/field groups are already deleted before onBeforeDelete() runs
+        $layouts = $this->getModelFacade()->get('ChannelLayout')->all();
+        $field_key = 'field_id_' . $this->field_id;
+
+        foreach ($layouts as $channel_layout) {
             $field_layout = $channel_layout->field_layout;
+            $modified = false;
 
             foreach ($field_layout as $i => $section) {
                 foreach ($section['fields'] as $j => $field_info) {
-                    if ($field_info['field'] == 'field_id_' . $this->field_id) {
+                    if ($field_info['field'] == $field_key) {
                         array_splice($field_layout[$i]['fields'], $j, 1);
+                        $modified = true;
 
                         break 2;
                     }
                 }
             }
 
-            $channel_layout->field_layout = $field_layout;
-            $channel_layout->save();
+            if ($modified) {
+                $channel_layout->field_layout = $field_layout;
+                $channel_layout->save();
+            }
         }
     }
 
