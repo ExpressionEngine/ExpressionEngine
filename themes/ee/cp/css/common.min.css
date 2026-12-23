@@ -27658,6 +27658,10 @@ input[type=button].btn-block {
   max-width: 550px;
 }
 
+.modal-wrap.must-interact .dialog__close {
+  display: none;
+}
+
 .modal {
   background-color: var(--ee-bg-0);
   margin-bottom: 40px;
@@ -28011,6 +28015,7 @@ input[type=button].btn-block {
 }
 .sidebar__link.default i, .add-on-layout .secondary-sidebar .sidebar__section-title a.default:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) i {
   color: var(--ee-success);
+  font-weight: bold;
 }
 .sidebar__link .toolbar, .add-on-layout .secondary-sidebar .sidebar__section-title a:not(.button):not(.filter-bar__button):not(.license-status-badge):not(.select__button):not(.select-popup):not(select):not(.pagination__link) .toolbar {
   position: absolute;
